@@ -36,6 +36,11 @@ WEBVIEW_API ClassifiedUserInput classify_user_input_ignoring_local_files(StringV
 WEBVIEW_API Optional<URL::URL> sanitize_url(StringView, Optional<SearchEngine> const& search_engine = {}, AppendTLD = AppendTLD::No);
 WEBVIEW_API bool location_looks_like_url(StringView, AppendTLD = AppendTLD::No);
 WEBVIEW_API bool is_url_handled_internally(URL::URL const&);
+// A bookmarklet is a bookmark whose javascript: URL runs in the document the user is looking at when they open it.
+WEBVIEW_API bool is_bookmarklet_url(URL::URL const&);
+// The javascript: URL a bookmark's URL text names, if it names one. sanitize_url() refuses javascript: URLs, as the
+// location bar must not run them, so a bookmark editor checks for one with this first.
+WEBVIEW_API Optional<URL::URL> bookmarklet_url_from_text(StringView);
 WEBVIEW_API Optional<URL::URL> url_from_text(StringView);
 WEBVIEW_API Vector<URL::URL> sanitize_urls(ReadonlySpan<ByteString> raw_urls);
 // The user info, host and port of an http(s) URL, without "www.". This is how url_for_display() starts.

@@ -542,3 +542,20 @@ TEST_CASE(search_query_display_truncation)
     // The 32nd byte falls in the middle of the first "é".
     EXPECT_EQ(s_test_engine.format_search_query_for_display("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaéé"sv), "Search Test for “aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaé…”"sv);
 }
+
+TEST_CASE(bookmarklet_url)
+{
+    auto url = WebView::bookmarklet_url_from_text("  JavaScript:alert(document.title)  "sv);
+    EXPECT(url.has_value());
+    EXPECT_EQ(url->scheme(), "javascript"sv);
+    EXPECT(WebView::is_bookmarklet_url(*url));
+    EXPECT_EQ(url->to_string(), "javascript:alert(document.title)"sv);
+
+    // The location bar still refuses what a bookmark accepts.
+    EXPECT(!WebView::sanitize_url("javascript:alert(1)"sv).has_value());
+
+    EXPECT(!WebView::bookmarklet_url_from_text("https://ladybird.org/"sv).has_value());
+    EXPECT(!WebView::bookmarklet_url_from_text("javascript"sv).has_value());
+    EXPECT(!WebView::bookmarklet_url_from_text("vbscript:alert(1)"sv).has_value());
+    EXPECT(!WebView::is_bookmarklet_url(URL::about_blank()));
+}
