@@ -1099,7 +1099,9 @@ void ViewImplementation::load(Web::HTML::PreparedNavigationDescriptor navigation
             return;
     }
 
-    if (on_before_browser_initiated_navigation)
+    // NB: A javascript: URL, such as a bookmarklet's, runs in the active document rather than leaving it. Its script
+    //     can show dialogs of its own, and it commits no document that would let the UI show the page's dialogs again.
+    if (on_before_browser_initiated_navigation && navigation.url.scheme() != "javascript"sv)
         on_before_browser_initiated_navigation();
 
     prepare_for_navigation_after_crash(NavigationToRetry { navigation.url, prepare_navigation_to_retry(navigation), started_in_browser_ui });

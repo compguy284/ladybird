@@ -2927,7 +2927,10 @@ static NonnullRefPtr<Application::BookmarkPromise> display_add_or_edit_bookmark_
             return;
         }
 
-        auto url = WebView::sanitize_url(ak_string_from_qstring(dialog->url()));
+        auto url_text = ak_string_from_qstring(dialog->url());
+        auto url = WebView::bookmarklet_url_from_text(url_text);
+        if (!url.has_value())
+            url = WebView::sanitize_url(url_text);
         if (!url.has_value()) {
             promise->reject(Error::from_errno(EINVAL));
             return;

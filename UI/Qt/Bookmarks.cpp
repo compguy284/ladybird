@@ -245,12 +245,19 @@ QMenu& Bookmarks::create_context_menu(QWidget& parent, ContextMenuType type, Str
     case ContextMenuType::Bookmark: {
         menu->setTitle("Bookmark Context Menu");
 
-        add_menu_action(*menu, "Open in New Tab"sv, [this, id]() { open_in_new_tab(id, Web::HTML::ActivateTab::Yes); });
-        if (auto* tab = Application::the().active_tab(); !tab || tab->view().is_private() == WebView::IsPrivate::No) {
-            add_menu_action(*menu, "Open in New Window"sv, [this, id]() { open_url_in_new_window(id, WebView::IsPrivate::No); });
+        // NB: A bookmarklet runs in the page the user is looking at. A new tab or window has no page for it to run in.
+        auto is_bookmarklet = false;
+        if (auto item = m_store.find_item_by_id(id); item.has_value() && item->is_bookmark())
+            is_bookmarklet = WebView::is_bookmarklet_url(item->bookmark().url);
+
+        if (!is_bookmarklet) {
+            add_menu_action(*menu, "Open in New Tab"sv, [this, id]() { open_in_new_tab(id, Web::HTML::ActivateTab::Yes); });
+            if (auto* tab = Application::the().active_tab(); !tab || tab->view().is_private() == WebView::IsPrivate::No) {
+                add_menu_action(*menu, "Open in New Window"sv, [this, id]() { open_url_in_new_window(id, WebView::IsPrivate::No); });
+            }
+            add_menu_action(*menu, "Open in Private Window"sv, [this, id]() { open_url_in_new_window(id, WebView::IsPrivate::Yes); });
+            menu->addSeparator();
         }
-        add_menu_action(*menu, "Open in Private Window"sv, [this, id]() { open_url_in_new_window(id, WebView::IsPrivate::Yes); });
-        menu->addSeparator();
         add_menu_action(*menu, "Edit…"sv, [this, id, parent_folder_id]() {
             auto current_bookmark = m_store.find_item_by_id(id);
             if (!current_bookmark.has_value() || !current_bookmark->is_bookmark())
@@ -352,7 +359,10 @@ QMenu& Bookmarks::create_folder_menu(QWidget& parent, BookmarkItem const& item, 
     for (auto const& child : folder.children) {
         if (child.is_bookmark()) {
             menu->addAction(&create_bookmark_action(*menu, child, item.id));
-            ++bookmark_count;
+
+            // NB: "Open All in Tabs" leaves out bookmarklets, as they run in the page the user is looking at.
+            if (!WebView::is_bookmarklet_url(child.bookmark().url))
+                ++bookmark_count;
         } else {
             menu->addMenu(&create_folder_menu(*menu, child, item.id));
         }
@@ -451,6 +461,14 @@ void Bookmarks::update_toggle_bookmark_action()
 
 void Bookmarks::open_url(URL::URL const& url) const
 {
+    // A bookmarklet runs in the active tab's document. The location bar refuses javascript: URLs, so it does not go
+    // through the path for what the user types there.
+    if (WebView::is_bookmarklet_url(url)) {
+        if (auto* tab = Application::the().active_tab())
+            tab->view().load(url);
+        return;
+    }
+
     if (auto* tab = Application::the().active_tab())
         tab->view().load_from_user_input(url);
     else
@@ -467,14 +485,17 @@ void Bookmarks::open_url_in_new_tab(URL::URL const& url, Web::HTML::ActivateTab 
 
 void Bookmarks::open_in_new_tab(String const& bookmark_id, Web::HTML::ActivateTab activate_tab)
 {
-    if (auto bookmark = m_store.find_item_by_id(bookmark_id); bookmark.has_value() && bookmark->is_bookmark())
-        open_url_in_new_tab(bookmark->bookmark().url, activate_tab);
+    auto bookmark = m_store.find_item_by_id(bookmark_id);
+    if (!bookmark.has_value() || !bookmark->is_bookmark() || WebView::is_bookmarklet_url(bookmark->bookmark().url))
+        return;
+
+    open_url_in_new_tab(bookmark->bookmark().url, activate_tab);
 }
 
 void Bookmarks::open_url_in_new_window(String const& bookmark_id, WebView::IsPrivate is_private) const
 {
     auto bookmark = m_store.find_item_by_id(bookmark_id);
-    if (!bookmark.has_value() || !bookmark->is_bookmark())
+    if (!bookmark.has_value() || !bookmark->is_bookmark() || WebView::is_bookmarklet_url(bookmark->bookmark().url))
         return;
 
     if (auto* tab = Application::the().active_tab())
@@ -494,7 +515,8 @@ void Bookmarks::open_folder_in_new_tabs(String const& folder_id) const
     for (auto const& child : folder->folder().children) {
         child.data.visit(
             [&](BookmarkItem::Bookmark const& bookmark) {
-                urls.append(bookmark.url);
+                if (!WebView::is_bookmarklet_url(bookmark.url))
+                    urls.append(bookmark.url);
             },
             [&](BookmarkItem::Folder const&) { });
     }
@@ -517,6 +539,12 @@ static void append_autocomplete_bookmarks(BookmarkStore const& store, Vector<Web
     for (auto const& item : items) {
         if (item.is_bookmark()) {
             auto const& bookmark = item.bookmark();
+
+            // NB: The location bar does not run javascript: URLs. Offered there, a bookmarklet's script would be taken
+            //     for a search and sent to the search engine.
+            if (WebView::is_bookmarklet_url(bookmark.url))
+                continue;
+
             autocomplete_bookmarks.append({
                 .url = bookmark.url.serialize(URL::ExcludeFragment::Yes),
                 .title = bookmark.title,
