@@ -529,7 +529,12 @@
                     if (item.favicon)
                         favicon.append(createElement("img", { src: `data:image/png;base64,${item.favicon}`, alt: "" }));
                     else favicon.innerHTML = GLOBE_SVG;
-                    const title = createElement("a", { href: item.url, className: "title", draggable: false });
+                    // A bookmarklet's javascript: URL would run in this page, not the one it was made for, so it is
+                    // not a link here.
+                    const isBookmarklet = (item.url || "").startsWith("javascript:");
+                    const title = isBookmarklet
+                        ? createElement("span", { className: "title" })
+                        : createElement("a", { href: item.url, className: "title", draggable: false });
                     title.append(...highlightText(item.title || item.url, SEARCH_QUERY));
                     const detail = createElement("span", { className: "detail" });
                     detail.append(...highlightText(displayUrl(item.url), SEARCH_QUERY));
