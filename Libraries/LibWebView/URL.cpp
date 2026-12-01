@@ -30,6 +30,23 @@ bool is_url_handled_internally(URL::URL const& url)
     return Web::Fetch::Infrastructure::is_fetch_scheme(url.scheme());
 }
 
+bool is_bookmarklet_url(URL::URL const& url)
+{
+    return url.scheme() == "javascript"sv;
+}
+
+Optional<URL::URL> bookmarklet_url_from_text(StringView text)
+{
+    text = text.trim_whitespace();
+    if (!text.starts_with("javascript:"sv, CaseSensitivity::CaseInsensitive))
+        return {};
+
+    auto url = URL::Parser::basic_parse(text);
+    if (!url.has_value() || !is_bookmarklet_url(*url))
+        return {};
+    return url;
+}
+
 static bool has_valid_explicit_port(StringView input)
 {
     auto authority_end = input.find_any_of("/\\?#"sv).value_or(input.length());
