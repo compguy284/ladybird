@@ -223,6 +223,7 @@ void Tab::initialize(Optional<u64> hub_view_id)
     m_view->set_window_position({ m_window->x(), m_window->y() });
     m_view->set_window_size({ m_window->width(), m_window->height() });
     m_javascript_dialog = new JavaScriptDialog(m_view);
+    m_view->add_floating_surface(*m_javascript_dialog);
     m_javascript_dialog->on_page_dim_change = [this](qreal dim) { m_view->set_page_dim(dim); };
 
     // The window's toolbar holds the address field while it shows this tab.
