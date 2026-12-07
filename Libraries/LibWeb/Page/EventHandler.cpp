@@ -97,6 +97,22 @@ struct DragAndDropInput {
     u32 button;
     u32 buttons;
     u32 modifiers;
+    // NB: Where a drop inserts dropped text, in the coordinates of the visual viewport.
+    double visual_viewport_x;
+    double visual_viewport_y;
+    // NB: The event handler whose navigable a drop inserts dropped text in.
+    EventHandler* event_handler;
+};
+
+// A press inside the selection that starts a drag, as the operation takes it (Bindings/Rust/src/html/drag_and_drop.rs),
+// which works out what is dragged.
+struct DraggedSelectionInput {
+    // Where the press was, in the coordinates of the visual viewport.
+    double press_x;
+    double press_y;
+    // The lent text and markup of the selection; the markup is 0 if there is none.
+    FlatPtr text;
+    FlatPtr html;
 };
 
 struct DraggedFile {
@@ -116,7 +132,7 @@ enum class DragAndDropResult : u8 {
 extern "C" {
 
 // Defined in Bindings/Rust/src/html/drag_and_drop.rs.
-GC::ForeignCell* web_html_start_drag_and_drop(DOM::Document&, DOM::Node* drag_target, double drag_origin_x, double drag_origin_y, DraggedFile* files, size_t file_count);
+GC::ForeignCell* web_html_start_drag_and_drop(DOM::Document&, DOM::Node* drag_target, double drag_origin_x, double drag_origin_y, DraggedFile* files, size_t file_count, DraggedSelectionInput const* dragged_selection);
 DragAndDropResult web_html_continue_drag_and_drop(GC::ForeignCell&, DOM::Document&, DOM::Node&, DragAndDropInput const&);
 DragAndDropResult web_html_end_drag_and_drop(GC::ForeignCell&, DOM::Document&, bool dropped, DragAndDropInput const&);
 void web_html_abandon_drag_and_drop(GC::ForeignCell&);
@@ -2164,6 +2180,9 @@ EventResult EventHandler::handle_drag_and_drop_event(DragEvent::Type type, CSSPi
         .button = button,
         .buttons = buttons,
         .modifiers = modifiers,
+        .visual_viewport_x = visual_viewport_position.x().to_double(),
+        .visual_viewport_y = visual_viewport_position.y().to_double(),
+        .event_handler = this,
     };
 
     auto was_dragging = should_ignore_device_input_event();
@@ -2209,7 +2228,24 @@ EventResult EventHandler::handle_drag_and_drop_event(DragEvent::Type type, CSSPi
             auto* owner = new ByteBuffer(contents.release_value());
             dragged_files.append({ owner, owner->data(), owner->size(), file.name().raw_identity() });
         }
-        GC::Ptr<GC::ForeignCell> started_operation = web_html_start_drag_and_drop(document, m_mousedown_target.ptr().ptr(), drag_origin.x().to_double(), drag_origin.y().to_double(), dragged_files.data(), dragged_files.size());
+        // NB: A press inside the selection starts a drag of it, which the operation works out from the press.
+        Optional<DraggedSelectionInput> dragged_selection;
+        Utf16String selected_text;
+        Utf16String selected_html;
+        if (m_mousedown_preserved_selection && m_mousedown_visual_viewport_position.has_value()) {
+            // NB: The selected text of a password field is empty, so it is never dragged.
+            selected_text = m_navigable->selected_text();
+            if (!selected_text.is_empty()) {
+                selected_html = m_navigable->selected_html_for_clipboard();
+                dragged_selection = DraggedSelectionInput {
+                    .press_x = m_mousedown_visual_viewport_position->x().to_double(),
+                    .press_y = m_mousedown_visual_viewport_position->y().to_double(),
+                    .text = selected_text.raw_identity(),
+                    .html = selected_html.is_empty() ? 0 : selected_html.raw_identity(),
+                };
+            }
+        }
+        GC::Ptr<GC::ForeignCell> started_operation = web_html_start_drag_and_drop(document, m_mousedown_target.ptr().ptr(), drag_origin.x().to_double(), drag_origin.y().to_double(), dragged_files.data(), dragged_files.size(), dragged_selection.has_value() ? &dragged_selection.value() : nullptr);
         if (!started_operation)
             return EventResult::Cancelled;
         // NB: The operation is the event handler's while the dragstart event is dispatched, so that the input that
@@ -2253,6 +2289,9 @@ EventResult EventHandler::cancel_drag_and_drop_event(CSSPixelPoint visual_viewpo
             .button = button,
             .buttons = buttons,
             .modifiers = modifiers,
+            .visual_viewport_x = visual_viewport_position.x().to_double(),
+            .visual_viewport_y = visual_viewport_position.y().to_double(),
+            .event_handler = this,
         };
         auto drag_and_drop_result = web_html_end_drag_and_drop(*operation, *document, false, input);
         // NB: A cancelation that arrives while an iteration of the operation is running ends it after that iteration,

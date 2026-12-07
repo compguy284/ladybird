@@ -33,6 +33,8 @@
         // Subsequent drag should select character-by-character, not word-by-word.
         internals.click(147, 20, 2);
         println(window.getSelection());  // "dolor"
+        // A press inside the selected word would drag it, so start the next selection from no selection.
+        window.getSelection().removeAllRanges();
         internals.mouseDown(147, 20);
         internals.mouseMove(220, 20);
         internals.mouseUp(220, 20);

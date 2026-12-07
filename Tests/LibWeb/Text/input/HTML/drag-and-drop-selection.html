@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<style>
+    body {
+        margin: 0;
+        font: 16px/20px monospace;
+    }
+    p,
+    div {
+        margin: 0;
+    }
+    textarea,
+    input {
+        display: block;
+        box-sizing: border-box;
+        width: 300px;
+        height: 40px;
+        margin: 0;
+        border: 0;
+        padding: 10px;
+        font: 16px/20px monospace;
+    }
+    #target {
+        height: 100px;
+    }
+</style>
+<p id="text">Some <b id="bold">bold</b> text</p>
+<textarea id="area">Textarea text</textarea>
+<input id="password" type="password" value="secret" />
+<div id="target">Drop here</div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const describeNode = node => {
+            if (!node) return "null";
+            if (node.nodeType === Node.TEXT_NODE) return `text in #${node.parentElement.id}`;
+            return `#${node.id}`;
+        };
+        const describeSelection = () => {
+            const selection = getSelection();
+            if (selection.type !== "Range") return selection.type;
+            return `Range '${selection.toString()}'`;
+        };
+
+        let dragStartHandler = null;
+        document.addEventListener("dragstart", e => {
+            println(`dragstart at ${describeNode(e.target)}`);
+            println(`    types: ${e.dataTransfer.types}`);
+            println(`    text/plain: '${e.dataTransfer.getData("text/plain")}'`);
+            const html = e.dataTransfer.getData("text/html");
+            println(`    text/html: ${html.includes("<b") ? "has the bold element" : `'${html}'`}`);
+            if (dragStartHandler) dragStartHandler(e);
+        });
+        document.addEventListener("dragend", e => {
+            println(`dragend at ${describeNode(e.target)}: ${e.dataTransfer.dropEffect}`);
+        });
+        target.addEventListener("dragenter", e => e.preventDefault());
+        target.addEventListener("dragover", e => e.preventDefault());
+        target.addEventListener("drop", e => {
+            println(`drop at #target: '${e.dataTransfer.getData("text/plain")}'`);
+            e.preventDefault();
+        });
+
+        const targetRect = target.getBoundingClientRect();
+        const dropX = targetRect.left + 20;
+        const dropY = targetRect.top + 50;
+
+        const drag = (x, y, { modifiers = 0 } = {}) => {
+            internals.mouseDown(x, y, 1, 0, modifiers);
+            internals.mouseMove(x, y + 10, modifiers, 1);
+            internals.mouseMove(dropX, dropY, modifiers, 1);
+            internals.mouseUp(dropX, dropY, 0, modifiers);
+        };
+
+        // A point on the bold word, inside the selection of the whole paragraph.
+        const boldRect = bold.getBoundingClientRect();
+        const boldX = boldRect.left + boldRect.width / 2;
+        const boldY = boldRect.top + boldRect.height / 2;
+
+        println("== Drag of a selection");
+        getSelection().selectAllChildren(text);
+        drag(boldX, boldY);
+        println(`selection after the drop: ${describeSelection()}`);
+
+        println("== Click inside a selection");
+        getSelection().selectAllChildren(text);
+        internals.mouseDown(boldX, boldY);
+        println(`selection after the press: ${describeSelection()}`);
+        internals.mouseUp(boldX, boldY);
+        println(`selection after the release: ${describeSelection()}`);
+
+        println("== Drag of a selection whose dragstart is canceled");
+        dragStartHandler = e => e.preventDefault();
+        getSelection().selectAllChildren(text);
+        drag(boldX, boldY);
+        dragStartHandler = null;
+
+        println("== Drag with Shift held inside a selection");
+        getSelection().selectAllChildren(text);
+        drag(boldX, boldY, { modifiers: internals.MOD_SHIFT });
+
+        println("== Drag of a selection in a textarea");
+        area.focus();
+        area.setSelectionRange(0, 8);
+        const areaRect = area.getBoundingClientRect();
+        drag(areaRect.left + 20, areaRect.top + 20);
+        println(`textarea selection after the drop: ${area.selectionStart}-${area.selectionEnd}`);
+
+        println("== Drag of a selection in a password field");
+        password.focus();
+        password.select();
+        const passwordRect = password.getBoundingClientRect();
+        drag(passwordRect.left + 20, passwordRect.top + 20);
+        println("done");
+    });
+</script>
