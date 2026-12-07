@@ -572,7 +572,7 @@ impl Pointers {
             ..input.selection_input()
         };
         let pressed = self.take_selection_step(vm, document, MouseSelectionStep::Press, &selection_input);
-        if cfg!(target_os = "macos") && pressed.preserved {
+        if pressed.preserved {
             self.press.preserved_selection.set(true);
         }
     }
@@ -686,7 +686,6 @@ impl Pointers {
             self.stop_selection();
             return Some(result);
         }
-        // NB: Only macOS keeps the selection that a press lands in.
         let selects_from_press = press.preserved_selection.get();
         if result == EventResult::Cancelled {
             press.is_drag_candidate.set(false);
@@ -939,7 +938,6 @@ impl Pointers {
 
         // INTEROP: Other browsers defer changing a selection clicked for a possible drag until an uncancelled mouseup. Some
         //          clear non-editable selections then, and others collapse them to a caret.
-        // NB: Only macOS keeps the selection that a press lands in.
         if press.preserved_selection.get() && dispatched.result == PointerEventDispatchResult::RunDefaultActions {
             press.preserved_selection.set(false);
             if press.position.get() == Some(input.position) && pointer_input::update_layout(cx, document.cell()) {

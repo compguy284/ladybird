@@ -1064,10 +1064,9 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         }
 
         let single_click = input.click_count == 1 && input.modifiers & MODIFIER_SHIFT == 0;
-        let preserve_selection = cfg!(target_os = "macos")
-            && input.press_is_drag_candidate
-            && single_click
-            && self.selection_contains_position(&caret);
+        // NB: A press inside the selection keeps it until mouseup, so that the press can start a drag of it.
+        let preserve_selection =
+            input.press_is_drag_candidate && single_click && self.selection_contains_position(&caret);
         if preserve_selection {
             self.stop_updating_selection();
         }
