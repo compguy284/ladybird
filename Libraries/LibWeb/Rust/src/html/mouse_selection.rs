@@ -1006,8 +1006,8 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
             return false;
         }
 
-        if cfg!(target_os = "macos")
-            && input.press_is_drag_candidate
+        // NB: A press inside the selection keeps it until mouseup, so that the press can start a drag of it.
+        if input.press_is_drag_candidate
             && input.click_count == 1
             && input.modifiers & MODIFIER_SHIFT == 0
             && self.selection_contains_position(&caret)

@@ -407,9 +407,7 @@ private:
     Optional<CSSPixelPoint> m_mousedown_visual_viewport_position;
     int m_mousedown_click_count { 0 };
     bool m_mousedown_target_is_drag_candidate { false };
-#if defined(AK_OS_MACOS)
     bool m_mousedown_preserved_selection { false };
-#endif
 
     Optional<CSSPixelPoint> m_last_known_mouse_visual_viewport_position;
     // Whether what is under the pointer may have moved, or changed its cursor, since the hover last followed it.

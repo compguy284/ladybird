@@ -592,9 +592,7 @@ EventResult EventHandler::handle_mousemove(CSSPixelPoint visual_viewport_positio
 
         if (delta.x().abs() >= DRAG_THRESHOLD || delta.y().abs() >= DRAG_THRESHOLD) {
             auto result = handle_drag_and_drop_event(DragEvent::Type::DragStart, visual_viewport_position, screen_position, UIEvents::MouseButton::Primary, buttons, modifiers, {});
-#if defined(AK_OS_MACOS)
             bool should_start_selection_from_preserved_mousedown = m_mousedown_preserved_selection && result != EventResult::Handled;
-#endif
 
             if (result == EventResult::Handled) {
                 m_navigable->page().cursor().request(Gfx::StandardCursor::Drag);
@@ -613,7 +611,6 @@ EventResult EventHandler::handle_mousemove(CSSPixelPoint visual_viewport_positio
             if (!has_committed_root_box())
                 return EventResult::Accepted;
 
-#if defined(AK_OS_MACOS)
             if (should_start_selection_from_preserved_mousedown) {
                 m_mousedown_preserved_selection = false;
                 if (m_mousedown_visual_viewport_position.has_value()) {
@@ -629,7 +626,6 @@ EventResult EventHandler::handle_mousemove(CSSPixelPoint visual_viewport_positio
                 if (!has_committed_root_box())
                     return EventResult::Accepted;
             }
-#endif
         }
     }
 
@@ -888,7 +884,6 @@ EventResult EventHandler::handle_mouseup(CSSPixelPoint visual_viewport_position,
     auto coordinates = compute_mouse_event_coordinates(visual_viewport_position, viewport_position, *layout_node);
     auto dispatched_pointer_up = dispatch_a_pointer_event_for_a_device_that_supports_hover(read, PointerEventType::PointerUp, *node, resize_handle, coordinates, screen_position, {}, button, buttons, modifiers, click_count);
 
-#if defined(AK_OS_MACOS)
     // INTEROP: Blink, WebKit, and Gecko defer changing a selection clicked for a possible drag until an uncancelled
     //          mouseup. Blink and WebKit clear non-editable selections, while Gecko collapses them to a caret.
     if (m_mousedown_preserved_selection && dispatched_pointer_up.result == PointerEventDispatchResult::RunDefaultActions) {
@@ -902,7 +897,6 @@ EventResult EventHandler::handle_mouseup(CSSPixelPoint visual_viewport_position,
             }
         }
     }
-#endif
 
     // NB: If the middle button was used to scroll, suppress click and activation behavior.
     GC::Ptr<DOM::Node> click_target = DOM::RustFFI::rust_html_target_for_click_event(m_mousedown_target.ptr().ptr(), node.ptr(), dispatched_pointer_up.pointer_capture_target.ptr());
@@ -2893,11 +2887,9 @@ void EventHandler::run_mousedown_default_actions(Layout::BegunRead const& read, 
     input.modifiers = modifiers;
     input.pressed_node = &pressed_node;
     input.press_is_drag_candidate = m_mousedown_target_is_drag_candidate;
-    [[maybe_unused]] auto outcome = run_mouse_selection_step(document, DOM::RustFFI::MouseSelectionStep::Press, input);
-#if defined(AK_OS_MACOS)
+    auto outcome = run_mouse_selection_step(document, DOM::RustFFI::MouseSelectionStep::Press, input);
     if (outcome.preserved)
         m_mousedown_preserved_selection = true;
-#endif
 }
 
 void EventHandler::focus_for_press(DOM::Document& document, CSSPixelPoint visual_viewport_position)
@@ -3316,9 +3308,7 @@ void EventHandler::clear_mousedown_tracking()
     m_mousedown_visual_viewport_position = {};
     m_mousedown_click_count = 0;
     m_mousedown_target_is_drag_candidate = false;
-#if defined(AK_OS_MACOS)
     m_mousedown_preserved_selection = false;
-#endif
 }
 
 void EventHandler::stop_updating_selection()
