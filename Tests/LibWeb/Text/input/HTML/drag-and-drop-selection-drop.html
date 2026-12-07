@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<style>
+    body {
+        margin: 0;
+        font: 16px/20px monospace;
+    }
+    p,
+    div {
+        margin: 0;
+        height: 40px;
+    }
+    textarea,
+    input,
+    #editable {
+        display: block;
+        box-sizing: border-box;
+        width: 300px;
+        height: 40px;
+        margin: 0;
+        border: 0;
+        padding: 10px;
+        font: 16px/20px monospace;
+    }
+</style>
+<p id="source">Plain words</p>
+<textarea id="area"></textarea>
+<input id="field" />
+<div id="editable" contenteditable="true"></div>
+<textarea id="readonly" readonly>Read only</textarea>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        document.addEventListener("beforeinput", e => {
+            println(`    beforeinput at #${e.target.id}: ${e.inputType} '${e.data ?? "null"}'`);
+        });
+        document.addEventListener("input", e => {
+            println(`    input at #${e.target.id}: ${e.inputType}`);
+        });
+        document.addEventListener("dragend", e => {
+            println(`    dragend: ${e.dataTransfer.dropEffect}`);
+        });
+
+        const drag = (from, to, { modifiers = 0 } = {}) => {
+            internals.mouseDown(from[0], from[1]);
+            internals.mouseMove(from[0], from[1] + 10, modifiers, 1);
+            internals.mouseMove(to[0], to[1], modifiers, 1);
+            internals.mouseUp(to[0], to[1], 0, modifiers);
+        };
+        // A point on the given text, which must be the first line of the element.
+        const pointOnText = (element, offset) => {
+            const rect = element.getBoundingClientRect();
+            return [rect.left + 10 + offset * 9.6 + 4, rect.top + 20];
+        };
+        const startOf = element => {
+            const rect = element.getBoundingClientRect();
+            return [rect.left + 11, rect.top + 20];
+        };
+        const endOf = element => {
+            const rect = element.getBoundingClientRect();
+            return [rect.right - 5, rect.top + 20];
+        };
+        const describeControl = control =>
+            `'${control.value}', selected ${control.selectionStart}-${control.selectionEnd}, ${document.activeElement === control ? "focused" : "not focused"}`;
+        const selectInControl = (control, start, end) => {
+            control.focus();
+            control.setSelectionRange(start, end);
+        };
+        const reset = () => {
+            area.value = "";
+            field.value = "";
+            editable.textContent = "";
+            getSelection().removeAllRanges();
+        };
+
+        println("== Copy of page text into a textarea");
+        reset();
+        area.value = "Into ";
+        getSelection().selectAllChildren(source);
+        drag(pointOnText(source, 2), endOf(area));
+        println(`textarea: ${describeControl(area)}`);
+        println(`source: '${source.textContent}'`);
+
+        println("== Move within a textarea");
+        reset();
+        area.value = "Hello world";
+        selectInControl(area, 0, 6);
+        drag(pointOnText(area, 2), endOf(area));
+        println(`textarea: ${describeControl(area)}`);
+
+        println("== Move within a textarea with Ctrl held copies");
+        reset();
+        area.value = "Hello world";
+        selectInControl(area, 0, 6);
+        drag(pointOnText(area, 2), endOf(area), { modifiers: internals.MOD_CTRL });
+        println(`textarea: ${describeControl(area)}`);
+
+        println("== Move from a textarea to an input");
+        reset();
+        area.value = "Hello world";
+        selectInControl(area, 6, 11);
+        drag(pointOnText(area, 8), startOf(field));
+        println(`textarea: '${area.value}'`);
+        println(`input: ${describeControl(field)}`);
+
+        println("== Drop of a selection onto itself");
+        reset();
+        area.value = "Hello world";
+        selectInControl(area, 0, 5);
+        drag(pointOnText(area, 1), pointOnText(area, 3));
+        println(`textarea: ${describeControl(area)}`);
+
+        // NB: Editing replaces the source Text node here, so dragend fires at a node that is no longer in the document.
+        println("== Move within editable content");
+        reset();
+        editable.textContent = "one two";
+        editable.focus();
+        getSelection().setBaseAndExtent(editable.firstChild, 0, editable.firstChild, 4);
+        drag(pointOnText(editable, 0), endOf(editable));
+        println(`editable: '${editable.textContent}', selected '${getSelection().toString()}'`);
+
+        println("== Copy of page text into editable content");
+        reset();
+        editable.textContent = "Into:";
+        getSelection().selectAllChildren(source);
+        drag(pointOnText(source, 2), endOf(editable));
+        println(`editable: '${editable.textContent}', selected '${getSelection().toString()}'`);
+
+        println("== Drop into a read-only textarea");
+        reset();
+        getSelection().selectAllChildren(source);
+        drag(pointOnText(source, 2), endOf(readonly));
+        println(`readonly: '${readonly.value}'`);
+
+        println("== Drop that the page cancels");
+        reset();
+        area.value = "Hello world";
+        const cancelDrop = e => e.preventDefault();
+        area.addEventListener("drop", cancelDrop);
+        selectInControl(area, 0, 6);
+        drag(pointOnText(area, 2), endOf(area));
+        area.removeEventListener("drop", cancelDrop);
+        println(`textarea: '${area.value}'`);
+    });
+</script>

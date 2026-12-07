@@ -47,6 +47,7 @@ void web_page_content_pointers(DOM::Node* node, ContentPointers& content)
         return;
     if (auto* local_navigable = as_if<HTML::LocalNavigable>(*content_navigable)) {
         content.pointers = &local_navigable->event_handler().pointers();
+        content.event_handler = &local_navigable->event_handler();
         content.has_user_scroll_in_flight = local_navigable->has_scrolling_work(HTML::ScrollingWork::HasUserScrollInFlight);
     } else {
         content.is_in_another_process = true;

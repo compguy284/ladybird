@@ -40,6 +40,8 @@ struct MouseContext {
     bool handles_outdated_input;
     bool is_local_root;
     bool has_user_scroll_in_flight;
+    // The event handler of the navigable, whose active document a drop inserts dropped text in.
+    EventHandler* event_handler;
 };
 
 // The input of the mouse.
@@ -201,6 +203,8 @@ struct PointerInputOutcome {
 // The content navigable of a navigable container.
 struct ContentPointers {
     GC::Ptr<GC::ForeignCell> pointers;
+    // The event handler of the navigable, if this process hosts it.
+    EventHandler* event_handler;
     bool has_user_scroll_in_flight;
     bool is_in_another_process;
 };

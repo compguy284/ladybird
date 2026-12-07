@@ -1649,6 +1649,17 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         self.stop_updating_selection();
     }
 
+    /// The boundary point of the caret position at `point`, which is in a text control's UA shadow tree where the point
+    /// is over its text.
+    fn caret_boundary_at(&mut self, point: CssPixelPoint) -> Option<(NodeRef, u32)> {
+        if !self.update_layout() {
+            return None;
+        }
+        let caret = self.caret_position_from_point(point, None)?;
+        let node = self.resolve(caret.boundary.node)?;
+        Some((node, caret.boundary.offset))
+    }
+
     fn caret_hit_test_overlay(&mut self, input: &MouseSelectionInput<'_>) -> bool {
         if !self.update_layout() {
             return false;
@@ -1865,6 +1876,17 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         target.set_selection_anchor(self.main_thread, hit_node, caret.boundary.offset, false);
         true
     }
+}
+
+/// The boundary point of the caret position at `point`, in the coordinates of the visual viewport of `document`, which
+/// is in a text control's UA shadow tree where the point is over its text.
+pub(crate) fn caret_boundary_at_point(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    point: CssPixelPoint,
+) -> Option<(NodeRef, u32)> {
+    let state = MouseSelection::idle();
+    MouseSelector::new(main_thread, &state, document).caret_boundary_at(point)
 }
 
 /// The identity of `node`, as DOM::NodeIdentity::of() gives it.

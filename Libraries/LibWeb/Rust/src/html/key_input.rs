@@ -109,6 +109,11 @@ const FIRST_SUPPLEMENTARY_PLANE_CODE_POINT: u32 = 0x10000;
 pub struct EventHandlerRef(*mut c_void);
 
 impl EventHandlerRef {
+    /// No event handler, for a field that C++ fills in.
+    pub const fn null() -> Self {
+        Self(core::ptr::null_mut())
+    }
+
     fn non_null(self) -> Option<Self> {
         (!self.0.is_null()).then_some(self)
     }
@@ -170,6 +175,8 @@ pub enum InputType {
     DeleteHardLineForward,
     DeleteByCut,
     InsertCompositionText,
+    InsertFromDrop,
+    DeleteByDrag,
 }
 
 /// What kind of InputEventsTarget receives the edits of a document.
@@ -334,7 +341,7 @@ impl InputData {
         }
     }
 
-    fn string(string: &ak::Utf16String) -> Self {
+    pub(crate) fn string(string: &ak::Utf16String) -> Self {
         Self {
             string: string.raw_identity(),
             code_point: 0,
@@ -344,7 +351,16 @@ impl InputData {
         }
     }
 
-    fn none() -> Self {
+    /// The text and, if it comes with any, its HTML, which the caller keeps alive across the hook.
+    pub(crate) fn string_with_html(string: &ak::Utf16String, html: Option<&ak::Utf16String>) -> Self {
+        Self {
+            html: html.map_or(0, ak::Utf16String::raw_identity),
+            has_html: html.is_some(),
+            ..Self::string(string)
+        }
+    }
+
+    pub(crate) fn none() -> Self {
         Self {
             string: 0,
             code_point: 0,
@@ -604,6 +620,43 @@ fn key_input_state(main_thread: &mut MainThread<'_>, handler: EventHandlerRef) -
     };
     hooks::key_input_state(main_thread, handler, &mut state);
     state
+}
+
+/// Whether `document` is still the active document of the navigable of `handler`, and fully active, after steps that
+/// ran script.
+pub(crate) fn is_active_document_of(
+    main_thread: &mut MainThread<'_>,
+    handler: EventHandlerRef,
+    document: NodeRef,
+) -> bool {
+    let state = key_input_state(main_thread, handler);
+    state.fully_active && state.active_document() == Some(document)
+}
+
+/// The InputEventsTarget of the active document of the navigable of `handler`, as
+/// Document::active_input_events_target() gives it.
+pub(crate) fn active_input_events_target_of(
+    main_thread: &mut MainThread<'_>,
+    handler: EventHandlerRef,
+) -> Option<InputEventsTarget> {
+    key_input_state(main_thread, handler).input_events_target(main_thread)
+}
+
+/// Fires a beforeinput event with the input type and `data` in the navigable of `handler`, for steps that make the edit
+/// themselves. Answers Cancelled where the event was canceled. Runs script.
+pub(crate) fn fire_beforeinput_event_for(
+    main_thread: &mut MainThread<'_>,
+    handler: EventHandlerRef,
+    input_type: InputType,
+    data: InputData,
+) -> EventResult {
+    let state = key_input_state(main_thread, handler);
+    let mut key_input = KeyInput {
+        main_thread,
+        handler,
+        state,
+    };
+    key_input.fire_beforeinput_event(handler, input_type, data, None)
 }
 
 fn event_handler_step(
@@ -1008,7 +1061,23 @@ impl InputEventsTarget {
         );
     }
 
-    fn delete(self, main_thread: &mut MainThread<'_>, input_type: InputType) {
+    /// Inserts the text of `data`, and its HTML, if any, as handle_insert_from_clipboard() does, with the input type.
+    pub(crate) fn insert_from_clipboard(
+        self,
+        main_thread: &mut MainThread<'_>,
+        input_type: InputType,
+        data: InputData,
+    ) {
+        self.edit(
+            main_thread,
+            InputEventsTargetEdit::InsertFromClipboard,
+            input_type,
+            data,
+            0,
+        );
+    }
+
+    pub(crate) fn delete(self, main_thread: &mut MainThread<'_>, input_type: InputType) {
         self.edit(
             main_thread,
             InputEventsTargetEdit::Delete,

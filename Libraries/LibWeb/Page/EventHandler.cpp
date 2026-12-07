@@ -106,6 +106,7 @@ MouseContext EventHandler::mouse_context() const
         .handles_outdated_input = m_handling_outdated_input,
         .is_local_root = m_navigable->is_local_root(),
         .has_user_scroll_in_flight = m_navigable->has_scrolling_work(HTML::ScrollingWork::HasUserScrollInFlight),
+        .event_handler = const_cast<EventHandler*>(this),
     };
 }
 

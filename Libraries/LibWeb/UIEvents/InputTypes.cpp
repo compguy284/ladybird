@@ -39,6 +39,10 @@ size_t input_type_name(DOM::RustFFI::InputType input_type)
         return deleteByCut.raw_identity();
     case InputType::InsertCompositionText:
         return insertCompositionText.raw_identity();
+    case InputType::InsertFromDrop:
+        return insertFromDrop.raw_identity();
+    case InputType::DeleteByDrag:
+        return deleteByDrag.raw_identity();
     }
     VERIFY_NOT_REACHED();
 }

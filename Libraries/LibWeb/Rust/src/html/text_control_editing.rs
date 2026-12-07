@@ -184,10 +184,11 @@ pub(crate) fn handle_insert_of_units(
         _ => ak::Utf16String::from_units_concatenation([units_slice(data, 0, insertion_length)]),
     };
 
-    // Record the edit on the document's editing history so the user can undo it. Pastes never
+    // Record the edit on the document's editing history so the user can undo it. Pastes and drops never
     // coalesce with typing, like in the editing host path.
     let is_input_type = |name: usize| input_type.raw_identity() == name;
     let category = if is_input_type(ak::fly_string_raw!("insertFromPaste"))
+        || is_input_type(ak::fly_string_raw!("insertFromDrop"))
         || is_input_type(ak::fly_string_raw!("insertReplacementText"))
     {
         UndoStepCategory::Other
@@ -215,6 +216,7 @@ pub(crate) fn handle_insert_of_units(
     let data_for_input_event = (is_input_type(ak::fly_string_raw!("insertText"))
         || is_input_type(ak::fly_string_raw!("insertCompositionText"))
         || is_input_type(ak::fly_string_raw!("insertFromPaste"))
+        || is_input_type(ak::fly_string_raw!("insertFromDrop"))
         || is_input_type(ak::fly_string_raw!("insertReplacementText")))
     .then_some(data_for_insertion);
 

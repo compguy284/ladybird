@@ -15,7 +15,7 @@ use libcompositing_rust::css_pixels::{CssPixelPoint, FfiCssPixelPoint};
 use libcompositing_rust::node_slot_id::NodeSlotId;
 use libjs_rust::api::{EmbedderCell, Gc, MarkedVec, Vm};
 use libweb_rust::dom::cssom_view::with_mouse_event_geometry;
-use libweb_rust::html::key_input::EventResult;
+use libweb_rust::html::key_input::{EventHandlerRef, EventResult};
 use libweb_rust::html::pointer_input;
 
 use super::context_menu::ContextMenu;
@@ -86,6 +86,8 @@ pub(crate) struct PointerInputOutcome {
 pub(super) struct ContentPointers {
     /// The cell of the pointers of the navigable, or null if this process does not host it.
     pointers: *mut c_void,
+    /// The event handler of the navigable, if this process hosts it.
+    pub(super) event_handler: EventHandlerRef,
     /// Whether a scroll of the user's is in flight in the navigable, if this process hosts it.
     pub(super) has_user_scroll_in_flight: bool,
     is_in_another_process: bool,
@@ -100,6 +102,7 @@ impl ContentPointers {
     pub(super) fn of(container: DomNode) -> Self {
         let mut content = Self {
             pointers: core::ptr::null_mut(),
+            event_handler: EventHandlerRef::null(),
             has_user_scroll_in_flight: false,
             is_in_another_process: false,
         };

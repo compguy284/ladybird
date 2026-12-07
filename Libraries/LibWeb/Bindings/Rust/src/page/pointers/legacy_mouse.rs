@@ -13,6 +13,7 @@ use libcompositing_rust::css_pixels::FfiCssPixelPoint;
 use libjs_rust::api::{MarkedVec, Vm};
 use libweb_rust::dom::cssom_view;
 use libweb_rust::html::cursor::{FfiPageCursor, StandardCursor};
+use libweb_rust::html::key_input::EventHandlerRef;
 use libweb_rust::html::hover_link::{HoverReport, PageHoverLink, report_hovered_node};
 use libweb_rust::html::pointer_input;
 
@@ -43,6 +44,8 @@ pub(crate) struct MouseContext<'a> {
     is_local_root: bool,
     /// Whether a scroll of the user's is in flight in the navigable.
     has_user_scroll_in_flight: bool,
+    /// The event handler of the navigable, whose active document a drop inserts dropped text in.
+    pub(super) event_handler: EventHandlerRef,
 }
 
 impl MouseContext<'_> {
@@ -52,6 +55,7 @@ impl MouseContext<'_> {
             input_event_id: self.input_event_id_or_last_handled(vm, super::node_document(vm, container)),
             is_local_root: false,
             has_user_scroll_in_flight: content.has_user_scroll_in_flight,
+            event_handler: content.event_handler,
             ..*self
         }
     }

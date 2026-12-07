@@ -6,6 +6,7 @@
 
 //! The drag and drop that the mouse does, or that enters the page from outside of it.
 
+use libcompositing_rust::css_pixels::CssPixelPoint;
 use libjs_rust::api::Vm;
 use libweb_rust::html::cursor::StandardCursor;
 use libweb_rust::html::key_input::EventResult;
@@ -82,14 +83,19 @@ impl Pointers {
         let input = DragAndDropInput::new(
             coordinates.input(input.screen_position, input.button, input.buttons, input.modifiers),
             context.input_event_id,
+            position,
+            context.event_handler,
         );
         let result = match (input_type, operation) {
             // NB: A drag that starts while another one goes on would replace it.
             (DragInputType::Start, Some(_)) => return EventResult::Dropped,
             (DragInputType::Start, None) => {
-                let origin = self.press.position.get().map_or(position, Into::into);
-                let origin = pointer_input::map_to_layout_viewport(cx, document.cell(), origin);
-                let Some(operation) = start_drag_and_drop(vm, press_target, origin, files) else {
+                let press_position = self.press.position.get().map(CssPixelPoint::from);
+                let origin = pointer_input::map_to_layout_viewport(cx, document.cell(), press_position.unwrap_or(position));
+                // NB: A press inside the selection starts a drag of it, which the operation works out from the press.
+                let selection_press = press_position.filter(|_| self.press.preserved_selection.get());
+                let Some(operation) = start_drag_and_drop(vm, document, press_target, origin, files, selection_press)
+                else {
                     return EventResult::Cancelled;
                 };
                 // NB: The operation is that of the pointers while the dragstart event is dispatched, so that the input that
@@ -163,6 +169,8 @@ impl Pointers {
             let input = DragAndDropInput::new(
                 coordinates.input(input.screen_position, input.button, input.buttons, input.modifiers),
                 context.input_event_id,
+                position,
+                context.event_handler,
             );
             match operation.handle_drag_end(vm, document, Cancelled::Yes, &input) {
                 // NB: A cancelation that arrives while an iteration of the operation is running ends it after that
