@@ -990,6 +990,22 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         FlatRange::between(self.main_thread, start, end)
     }
 
+    /// Whether the selection that a press at `caret` could land in is one that the user sees, where the press moved the
+    /// focus away from `previous_focus`. A text control remembers its selection without the focus, but only shows it with
+    /// the focus. What script selects in the control as the press focuses it shows too.
+    fn shows_selection_to_press(&mut self, caret: &Caret, previous_focus: Option<NodeRef>) -> bool {
+        let Some(target) = self
+            .resolve(caret.boundary.node)
+            .and_then(|node| self.active_input_events_target(node))
+            .filter(|target| target.kind == InputEventsTargetKind::TextControl)
+        else {
+            return true;
+        };
+        Some(target.node) == previous_focus
+            || crate::editing::document_editing::editing_of(&self.document)
+                .is_some_and(|editing| editing.focused_control_selection_set_by_script.get())
+    }
+
     fn selection_contains_position(&mut self, caret: &Caret) -> bool {
         let Some(boundary_node) = self.resolve(caret.boundary.node) else {
             return false;
@@ -1206,11 +1222,12 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         }
 
         let single_click = input.click_count == 1 && input.modifiers & MODIFIER_SHIFT == 0;
-        // NB: The release and a drag hit test again, and would find what displaced the press.
-        let preserve_selection = cfg!(target_os = "macos")
-            && input.press_is_drag_candidate
+        // NB: A press inside the selection keeps it until mouseup, so that the press can start a drag of it. The release
+        //     and a drag hit test again, and would find what displaced the press.
+        let preserve_selection = input.press_is_drag_candidate
             && single_click
             && self.rendered_displaced_press().is_none()
+            && self.shows_selection_to_press(&caret, previous_focus)
             && self.selection_contains_position(&caret);
         if preserve_selection {
             self.stop_updating_selection();
