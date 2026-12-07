@@ -30,6 +30,7 @@
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/EventDispatcher.h>
 #include <LibWeb/DOM/Range.h>
+#include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/DOM/StaticRange.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/Editing/EditingHistory.h>
@@ -102,6 +103,22 @@ struct DragAndDropInput {
     u32 button;
     u32 buttons;
     u32 modifiers;
+    // NB: Where a drop inserts dropped text, in the coordinates of the visual viewport.
+    double visual_viewport_x;
+    double visual_viewport_y;
+};
+
+// A selection the user started dragging, as the operation takes it (Bindings/Rust/src/html/drag_and_drop.rs).
+struct DraggedSelectionInput {
+    DOM::Node* source_node;
+    // The lent text and markup of the selection; the markup is 0 if there is none.
+    FlatPtr text;
+    FlatPtr html;
+    // The default feedback of the drag, allocated with new, whose ownership passes to the operation, or null.
+    HTML::DragImage* feedback;
+    double hot_spot_x;
+    double hot_spot_y;
+    bool is_editable;
 };
 
 struct DraggedFile {
@@ -121,11 +138,15 @@ enum class DragAndDropResult : u8 {
 extern "C" {
 
 // Defined in Bindings/Rust/src/html/drag_and_drop.rs.
-GC::ForeignCell* web_html_start_drag_and_drop(DOM::Document&, DOM::Node* drag_target, double drag_origin_x, double drag_origin_y, DraggedFile* files, size_t file_count);
+GC::ForeignCell* web_html_start_drag_and_drop(DOM::Document&, DOM::Node* drag_target, double drag_origin_x, double drag_origin_y, DraggedFile* files, size_t file_count, DraggedSelectionInput const* dragged_selection);
 DragAndDropResult web_html_continue_drag_and_drop(GC::ForeignCell&, DOM::Document&, DOM::Node&, DragAndDropInput const&);
 DragAndDropResult web_html_end_drag_and_drop(GC::ForeignCell&, DOM::Document&, bool dropped, DragAndDropInput const&);
 void web_html_abandon_drag_and_drop(GC::ForeignCell&);
 DragAndDropResult web_html_fire_drag_start(GC::ForeignCell&, DOM::Document&, DragAndDropInput const&);
+
+// Called from Bindings/Rust/src/html/drag_and_drop.rs.
+bool web_html_is_text_drop_target(DOM::Node&);
+bool web_html_insert_dropped_text(DOM::Document&, FlatPtr text, FlatPtr html, bool is_move, double visual_viewport_x, double visual_viewport_y);
 }
 
 #define FIRE(expression)                                                          \
@@ -257,6 +278,13 @@ static bool should_use_caret_position_from_editable_hit_node(Optional<Painting::
     return false;
 }
 
+void DraggedSelection::visit_edges(GC::Cell::Visitor& visitor) const
+{
+    visitor.visit(source_node);
+    visitor.visit(text_control);
+    visitor.visit(range);
+}
+
 EventHandler::EventHandler(Badge<HTML::LocalNavigable>, HTML::LocalNavigable& navigable)
     : m_navigable(navigable)
 {
@@ -291,6 +319,8 @@ void EventHandler::visit_edges(GC::Cell::Visitor& visitor) const
     for (auto const& entry : m_additional_pointers)
         visitor.visit(entry.value->state.touch);
     visitor.visit(m_drag_and_drop_operation);
+    if (m_dragged_selection.has_value())
+        m_dragged_selection->visit_edges(visitor);
     if (m_captured_chrome_widget)
         m_captured_chrome_widget->visit_edges(visitor);
     if (m_auto_scroll_handler)
@@ -2234,6 +2264,44 @@ EventResult EventHandler::handle_keyup(UIEvents::KeyCode key, u32 modifiers, u32
     return from_rust(DOM::RustFFI::rust_html_handle_keyup(this, &state, to_underlying(key), modifiers, code_point, to_underlying(physical_key)));
 }
 
+// The selection that a press inside it starts dragging, if it has any text to drag.
+static Optional<DraggedSelection> selection_to_drag(Layout::BegunRead const& read, HTML::LocalNavigable const& navigable, DOM::Document& document, CSSPixelPoint mousedown_visual_viewport_position)
+{
+    // NB: The node under the press is the Text node that the user started the drag on, which is inside the UA shadow
+    //     tree of a text control.
+    auto caret_position = document.caret_position_from_point(read, mousedown_visual_viewport_position);
+    if (!caret_position.has_value())
+        return {};
+    auto source_node = caret_position->boundary_node();
+    if (!source_node)
+        return {};
+
+    // NB: The selected text of a password field is empty, so it is never dragged.
+    auto text = navigable.selected_text();
+    if (text.is_empty())
+        return {};
+
+    DraggedSelection dragged_selection { *source_node, move(text), navigable.selected_html_for_clipboard(), nullptr, 0, 0, nullptr, false };
+
+    // NB: Remember where the dragged selection is, so that moving it can delete it.
+    // NB: The input events target of editable content is the document's editing host manager, not a node.
+    auto* target = document.active_input_events_target(source_node.ptr());
+    auto* target_node = target ? as_if<DOM::Node>(*target->as_cell()) : nullptr;
+    if (auto* text_control = target_node ? as_if<HTML::FormAssociatedTextControlElement>(*target_node) : nullptr) {
+        auto& element = text_control->text_control_to_html_element();
+        dragged_selection.text_control = element;
+        dragged_selection.text_control_start = text_control->selection_start();
+        dragged_selection.text_control_end = text_control->selection_end();
+        dragged_selection.is_editable = static_cast<HTML::FormAssociatedElement&>(element).is_mutable();
+    } else if (auto range = document.get_selection()->range()) {
+        dragged_selection.range = range->clone_range();
+        auto editing_host = range->start_container()->editing_host();
+        dragged_selection.is_editable = editing_host && editing_host == range->end_container()->editing_host();
+    }
+
+    return dragged_selection;
+}
+
 EventResult EventHandler::handle_drag_and_drop_event(DragEvent::Type type, CSSPixelPoint visual_viewport_position, CSSPixelPoint screen_position, u32 button, u32 buttons, u32 modifiers, Vector<HTML::SelectedFile> files)
 {
     if (!m_navigable->active_document())
@@ -2291,6 +2359,8 @@ EventResult EventHandler::handle_drag_and_drop_event(DragEvent::Type type, CSSPi
         .button = button,
         .buttons = buttons,
         .modifiers = modifiers,
+        .visual_viewport_x = visual_viewport_position.x().to_double(),
+        .visual_viewport_y = visual_viewport_position.y().to_double(),
     };
 
     auto was_dragging = should_ignore_device_input_event();
@@ -2306,12 +2376,12 @@ EventResult EventHandler::handle_drag_and_drop_event(DragEvent::Type type, CSSPi
         case DragAndDropResult::Skipped:
             return EventResult::Handled;
         case DragAndDropResult::Cancelled:
-            m_drag_and_drop_operation = nullptr;
+            end_drag_and_drop_operation();
             return EventResult::Cancelled;
         case DragAndDropResult::Ended:
             // NB: An end that arrived while the iteration was running ended the operation after it, which finishes here
             //     as that end would have finished.
-            m_drag_and_drop_operation = nullptr;
+            end_drag_and_drop_operation();
             m_navigable->page().cursor().request(Gfx::StandardCursor::Arrow);
             clear_mousedown_tracking();
             stop_updating_selection();
@@ -2336,9 +2406,27 @@ EventResult EventHandler::handle_drag_and_drop_event(DragEvent::Type type, CSSPi
             auto* owner = new ByteBuffer(contents.release_value());
             dragged_files.append({ owner, owner->data(), owner->size(), file.name().raw_identity() });
         }
-        GC::Ptr<GC::ForeignCell> started_operation = web_html_start_drag_and_drop(document, m_mousedown_target.ptr().ptr(), drag_origin.x().to_double(), drag_origin.y().to_double(), dragged_files.data(), dragged_files.size());
-        if (!started_operation)
+        m_dragged_selection.clear();
+        if (m_mousedown_preserved_selection && m_mousedown_visual_viewport_position.has_value())
+            m_dragged_selection = selection_to_drag(read, *m_navigable, document, *m_mousedown_visual_viewport_position);
+        Optional<DraggedSelectionInput> dragged_selection_input;
+        if (m_dragged_selection.has_value()) {
+            // FIXME: Base the default feedback of a dragged selection on the selection's rendering.
+            dragged_selection_input = DraggedSelectionInput {
+                .source_node = m_dragged_selection->source_node.ptr(),
+                .text = m_dragged_selection->text.raw_identity(),
+                .html = m_dragged_selection->html.is_empty() ? 0 : m_dragged_selection->html.raw_identity(),
+                .feedback = nullptr,
+                .hot_spot_x = 0,
+                .hot_spot_y = 0,
+                .is_editable = m_dragged_selection->is_editable,
+            };
+        }
+        GC::Ptr<GC::ForeignCell> started_operation = web_html_start_drag_and_drop(document, m_mousedown_target.ptr().ptr(), drag_origin.x().to_double(), drag_origin.y().to_double(), dragged_files.data(), dragged_files.size(), dragged_selection_input.has_value() ? &dragged_selection_input.value() : nullptr);
+        if (!started_operation) {
+            m_dragged_selection.clear();
             return EventResult::Cancelled;
+        }
         // NB: The operation is the event handler's while the dragstart event is dispatched, so that the input that
         //     arrives meanwhile goes to it.
         m_drag_and_drop_operation = started_operation;
@@ -2351,7 +2439,7 @@ EventResult EventHandler::handle_drag_and_drop_event(DragEvent::Type type, CSSPi
     auto result = web_html_end_drag_and_drop(*operation, document, type == DragEvent::Type::Drop, input);
     if (result == DragAndDropResult::Skipped)
         return EventResult::Handled;
-    m_drag_and_drop_operation = nullptr;
+    end_drag_and_drop_operation();
     return result == DragAndDropResult::Handled ? EventResult::Handled : EventResult::Cancelled;
 }
 
@@ -2380,6 +2468,8 @@ EventResult EventHandler::cancel_drag_and_drop_event(CSSPixelPoint visual_viewpo
             .button = button,
             .buttons = buttons,
             .modifiers = modifiers,
+            .visual_viewport_x = visual_viewport_position.x().to_double(),
+            .visual_viewport_y = visual_viewport_position.y().to_double(),
         };
         auto drag_and_drop_result = web_html_end_drag_and_drop(*operation, *document, false, input);
         // NB: A cancelation that arrives while an iteration of the operation is running ends it after that iteration,
@@ -2388,7 +2478,7 @@ EventResult EventHandler::cancel_drag_and_drop_event(CSSPixelPoint visual_viewpo
             return EventResult::Handled;
         if (drag_and_drop_result == DragAndDropResult::Handled)
             result = EventResult::Handled;
-        m_drag_and_drop_operation = nullptr;
+        end_drag_and_drop_operation();
     }
     if (was_dragging != should_ignore_device_input_event())
         document->page().invalidate_compositor_keyboard_scroll_state_for_document(*document);
@@ -2396,6 +2486,12 @@ EventResult EventHandler::cancel_drag_and_drop_event(CSSPixelPoint visual_viewpo
     clear_mousedown_tracking();
     stop_updating_selection();
     return result;
+}
+
+void EventHandler::end_drag_and_drop_operation()
+{
+    m_drag_and_drop_operation = nullptr;
+    m_dragged_selection.clear();
 }
 
 bool EventHandler::should_ignore_device_input_event() const
@@ -2667,6 +2763,221 @@ EventResult EventHandler::insert_pasted_content(Utf16View plain_text, Optional<U
     // newlines like other browsers, so that no raw carriage returns end up in the document.
     auto normalized_text = Infra::normalize_newlines(plain_text);
     return insert_text(DOM::RustFFI::InputType::InsertFromPaste, normalized_text, html.has_value() ? &*html : nullptr);
+}
+
+// The text control whose UA shadow tree holds the given node, if any.
+static GC::Ptr<DOM::Element> text_control_containing(DOM::Node& node)
+{
+    auto shadow_root = node.containing_shadow_root();
+    if (!shadow_root || !shadow_root->is_user_agent_internal())
+        return nullptr;
+    auto host = shadow_root->host();
+    if (!host || !is<HTML::FormAssociatedTextControlElement>(*host))
+        return nullptr;
+    return host;
+}
+
+// The boundary point that the given number of characters of text in the editing host come before. Unlike a live range,
+// this finds the same point again after editing replaces the text nodes there.
+static Optional<DOM::BoundaryPoint> boundary_point_after_text_length(DOM::Node& editing_host, size_t text_length)
+{
+    Optional<DOM::BoundaryPoint> boundary_point;
+    size_t length_so_far = 0;
+    editing_host.for_each_in_inclusive_subtree_of_type<DOM::Text>([&](DOM::Text& text) {
+        if (length_so_far + text.length_in_utf16_code_units() >= text_length) {
+            boundary_point = DOM::BoundaryPoint { text, static_cast<WebIDL::UnsignedLong>(text_length - length_so_far) };
+            return TraversalDecision::Break;
+        }
+        length_so_far += text.length_in_utf16_code_units();
+        return TraversalDecision::Continue;
+    });
+    return boundary_point;
+}
+
+static bool drop_point_is_within_dragged_selection(DraggedSelection const& dragged_selection, DOM::Node& drop_node, size_t drop_offset)
+{
+    if (dragged_selection.text_control) {
+        return text_control_containing(drop_node) == dragged_selection.text_control
+            && drop_offset >= dragged_selection.text_control_start
+            && drop_offset <= dragged_selection.text_control_end;
+    }
+    if (dragged_selection.range) {
+        auto is_within = dragged_selection.range->is_point_in_range(drop_node, drop_offset);
+        return !is_within.is_error() && is_within.value();
+    }
+    return false;
+}
+
+// https://html.spec.whatwg.org/multipage/dnd.html#drag-and-drop-processing-model:event-dnd-drop
+// Part of the default action of a drop on a text control, editing host, or editable element: insert the dropped text
+// at the drop point, in a manner consistent with platform-specific conventions.
+bool EventHandler::insert_dropped_text(DOM::Document& document, CSSPixelPoint visual_viewport_position, Utf16String const& text, Optional<Utf16String> const& html, bool is_move)
+{
+    // NB: The drop event's listeners may have disturbed the world.
+    if (m_navigable->active_document().ptr() != &document || !document.is_fully_active())
+        return false;
+    Layout::ForcedReadScope read { document };
+
+    // NB: Keep the dragged selection for the steps below, which run script.
+    auto dragged_selection_copy = m_dragged_selection;
+    auto const* dragged_selection = dragged_selection_copy.has_value() ? &dragged_selection_copy.value() : nullptr;
+    document.update_layout(DOM::UpdateLayoutReason::EventHandlerHandleDragAndDrop);
+    if (!has_committed_root_box())
+        return false;
+
+    auto drop_position = document.caret_position_from_point(read, visual_viewport_position);
+    if (!drop_position.has_value())
+        return false;
+    GC::Ptr<DOM::Node> drop_node = drop_position->boundary_node();
+    if (!drop_node)
+        return false;
+    auto drop_offset = drop_position->boundary.offset;
+
+    // INTEROP: Dropping a selection onto itself changes nothing in Blink, WebKit, or Gecko.
+    if (dragged_selection && drop_point_is_within_dragged_selection(*dragged_selection, *drop_node, drop_offset))
+        return false;
+
+    auto drop_text_control = text_control_containing(*drop_node);
+    auto* drop_form_control = drop_text_control ? as_if<HTML::FormAssociatedTextControlElement>(*drop_text_control) : nullptr;
+
+    // INTEROP: Blink and Gecko delete a moved selection before they insert it, so that the drop point is found again
+    //          afterwards: as an offset in the value of a text control, or a range that follows the deletion.
+    if (is_move && dragged_selection) {
+        GC::Ptr<DOM::Range> drop_point;
+        if (!drop_form_control)
+            drop_point = DOM::Range::create(*drop_node, drop_offset, *drop_node, drop_offset);
+
+        delete_dragged_selection(document, *dragged_selection);
+        if (m_navigable->active_document().ptr() != &document || !document.is_fully_active())
+            return false;
+
+        if (drop_form_control) {
+            if (drop_text_control == dragged_selection->text_control && drop_offset >= dragged_selection->text_control_end)
+                drop_offset -= dragged_selection->text_control_end - dragged_selection->text_control_start;
+        } else {
+            drop_node = drop_point->start_container();
+            drop_offset = drop_point->start_offset();
+        }
+    }
+
+    // Focus the text control or editing host that the text is dropped into, and put the caret at the drop point.
+    GC::Ptr<DOM::Node> focus_target = drop_text_control;
+    if (!focus_target) {
+        document.update_layout(DOM::UpdateLayoutReason::EventHandlerHandleDragAndDrop);
+        if (!has_committed_root_box())
+            return false;
+        focus_target = associated_descendant_editing_host(read, *drop_node);
+    }
+    if (!focus_target)
+        return false;
+    DOM::RustFFI::rust_html_run_focusing_steps(focus_target.ptr(), nullptr, DOM::RustFFI::FocusTrigger::Other, DOM::RustFFI::ScrollIntoViewOnFocus::Yes, DOM::RustFFI::RequestedFocusVisibility::Unspecified);
+    if (m_navigable->active_document().ptr() != &document || !document.is_fully_active())
+        return false;
+
+    auto* target = document.active_input_events_target(drop_form_control ? drop_text_control.ptr() : drop_node.ptr());
+    if (!target)
+        return false;
+
+    size_t text_length_before_drop_point = 0;
+    if (drop_form_control) {
+        drop_form_control->set_the_selection_range(drop_offset, drop_offset, HTML::SelectionDirection::None, HTML::SelectionSource::UI);
+    } else {
+        target->set_selection_anchor(*drop_node, drop_offset);
+        text_length_before_drop_point = DOM::Range::create(*focus_target, 0, *drop_node, drop_offset)->to_string().length_in_code_units();
+    }
+
+    // FIXME: The beforeinput event for a drop into an editing host should carry a dataTransfer rather than data.
+    auto normalized_text = Infra::normalize_newlines(text);
+    if (input_event(UIEvents::EventNames::beforeinput, UIEvents::InputTypes::insertFromDrop, m_navigable, normalized_text) == EventResult::Cancelled)
+        return false;
+    if (m_navigable->active_document().ptr() != &document || !document.is_fully_active())
+        return false;
+    target = document.active_input_events_target();
+    if (!target)
+        return false;
+
+    target->handle_insert_from_clipboard(UIEvents::InputTypes::insertFromDrop, normalized_text, html.map([](auto const& html) -> Utf16View { return html; }));
+
+    // INTEROP: Blink, WebKit, and Gecko select the dropped text.
+    if (drop_form_control) {
+        drop_form_control->set_the_selection_range(drop_offset, drop_form_control->selection_end(), HTML::SelectionDirection::None, HTML::SelectionSource::UI);
+    } else if (auto selection = document.get_selection(); selection && selection->focus_node() && focus_target->is_connected()) {
+        if (auto start = boundary_point_after_text_length(*focus_target, text_length_before_drop_point); start.has_value())
+            (void)selection->set_base_and_extent(start->node, start->offset, *selection->focus_node(), selection->focus_offset());
+    }
+
+    return true;
+}
+
+// https://html.spec.whatwg.org/multipage/dnd.html#drag-and-drop-processing-model:event-dnd-dragend
+// Delete the dragged selection from the relevant text control or editing host, as a move does.
+void EventHandler::delete_dragged_selection(DOM::Document& document, DraggedSelection const& dragged_selection)
+{
+    if (!dragged_selection.is_editable)
+        return;
+
+    GC::Ptr<DOM::Node> focus_target;
+    if (dragged_selection.text_control) {
+        focus_target = dragged_selection.text_control;
+    } else if (dragged_selection.range && !dragged_selection.range->collapsed()) {
+        focus_target = dragged_selection.range->start_container()->editing_host();
+    }
+    if (!focus_target || !focus_target->is_connected())
+        return;
+
+    DOM::RustFFI::rust_html_run_focusing_steps(focus_target.ptr(), nullptr, DOM::RustFFI::FocusTrigger::Other, DOM::RustFFI::ScrollIntoViewOnFocus::Yes, DOM::RustFFI::RequestedFocusVisibility::Unspecified);
+    if (m_navigable->active_document().ptr() != &document || !document.is_fully_active())
+        return;
+
+    if (auto* text_control = as_if<HTML::FormAssociatedTextControlElement>(*focus_target)) {
+        text_control->set_the_selection_range(dragged_selection.text_control_start, dragged_selection.text_control_end, HTML::SelectionDirection::None, HTML::SelectionSource::UI);
+    } else if (auto selection = document.get_selection()) {
+        auto& range = *dragged_selection.range;
+        if (selection->set_base_and_extent(range.start_container(), range.start_offset(), range.end_container(), range.end_offset()).is_error())
+            return;
+    }
+
+    if (input_event(UIEvents::EventNames::beforeinput, UIEvents::InputTypes::deleteByDrag, m_navigable, 0) == EventResult::Cancelled)
+        return;
+    if (m_navigable->active_document().ptr() != &document || !document.is_fully_active())
+        return;
+    if (auto* target = document.active_input_events_target())
+        target->handle_delete(UIEvents::InputTypes::deleteByDrag);
+}
+
+// Whether a drag of text can drop into the node: a text control that can be edited, or an editing host or editable
+// element. https://html.spec.whatwg.org/multipage/dnd.html#drag-and-drop-processing-model
+bool web_html_is_text_drop_target(DOM::Node& node)
+{
+    // NB: A drop on the text of a text control lands on a node in the control's UA shadow tree.
+    GC::Ptr<DOM::Node> target = node;
+    if (auto shadow_root = node.containing_shadow_root(); shadow_root && shadow_root->is_user_agent_internal())
+        target = shadow_root->host();
+    if (!target)
+        return false;
+
+    if (auto const* textarea = as_if<HTML::HTMLTextAreaElement>(*target))
+        return textarea->is_mutable();
+
+    if (auto const* input = as_if<HTML::HTMLInputElement>(*target))
+        return input->can_have_text_editing_cursor() && input->is_mutable();
+
+    return target->is_editable_or_editing_host();
+}
+
+// The default action of a drop of text on a text control, editing host, or editable element, which the drag-and-drop
+// operation of the document's event handler runs. Returns whether the text was inserted.
+bool web_html_insert_dropped_text(DOM::Document& document, FlatPtr text, FlatPtr html, bool is_move, double visual_viewport_x, double visual_viewport_y)
+{
+    auto navigable = document.navigable();
+    auto* local_navigable = navigable ? as_if<HTML::LocalNavigable>(*navigable) : nullptr;
+    if (!local_navigable)
+        return false;
+    Optional<Utf16String> html_string;
+    if (html)
+        html_string = Utf16String::from_raw(html);
+    CSSPixelPoint position { CSSPixels(visual_viewport_x), CSSPixels(visual_viewport_y) };
+    return local_navigable->event_handler().insert_dropped_text(document, position, Utf16String::from_raw(text), html_string, is_move);
 }
 
 // https://w3c.github.io/input-events/#interface-InputEvent-Attributes
@@ -5755,6 +6066,7 @@ void EventHandler::clear_per_test_input_state()
     m_removed_native_mouse_hover_target_ancestor = nullptr;
     if (auto operation = exchange(m_drag_and_drop_operation, nullptr))
         web_html_abandon_drag_and_drop(*operation);
+    m_dragged_selection.clear();
     m_mousemove_previous_screen_position.clear();
     m_visual_animation_sample_time_nanoseconds.clear();
     m_last_known_mouse_visual_viewport_position.clear();

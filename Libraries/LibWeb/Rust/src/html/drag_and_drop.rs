@@ -7,14 +7,11 @@
 //! What the drag-and-drop processing model asks of the nodes it drags and drops onto, see
 //! Bindings/Rust/src/html/drag_and_drop.rs. https://html.spec.whatwg.org/multipage/dnd.html#drag-and-drop-processing-model
 
-use crate::dom::editability;
-use crate::dom::element_core::INPUT_TYPE_STATE_TEXT;
 use crate::dom::hooks;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::html::html_element::draggable;
-use crate::html::input_state::type_state;
 use crate::html::presentational_hints::{attribute, attribute_in_no_namespace};
 use crate::stage::MainThread;
 
@@ -96,26 +93,6 @@ pub unsafe fn urls_of_dragged_node(node: &NodeCell) -> Vec<ak::Utf16String> {
     hooks::encoding_parse_and_serialize_url(&mut main_thread, node, &value)
         .into_iter()
         .collect()
-}
-
-/// Whether `node` is a text control (a textarea, or an input element whose type attribute is in the Text state) or an
-/// editing host or editable element, which a drag of text can drop into.
-/// https://html.spec.whatwg.org/multipage/dnd.html#drag-and-drop-processing-model
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-pub unsafe fn is_text_drop_target(node: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
-    if editability::is_editable_or_editing_host(&main_thread, node) {
-        return true;
-    }
-    let class_id = node.class_id();
-    class_id.is_a(NodeClassId::HTMLTextAreaElement)
-        || (class_id.is_a(NodeClassId::HTMLInputElement) && type_state(node) == INPUT_TYPE_STATE_TEXT)
 }
 
 /// `node` if it is an element, or else its first ancestor that is one.

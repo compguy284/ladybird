@@ -1,0 +1,27 @@
+== Drag of a selection
+dragstart at text in #bold
+    types: text/plain,text/html
+    text/plain: 'Some bold text'
+    text/html: has the bold element
+drop at #target: 'Some bold text'
+dragend at text in #bold: copy
+selection after the drop: Range 'Some bold text'
+== Click inside a selection
+selection after the press: Range 'Some bold text'
+selection after the release: None
+== Drag of a selection whose dragstart is canceled
+dragstart at text in #bold
+    types: text/plain,text/html
+    text/plain: 'Some bold text'
+    text/html: has the bold element
+== Drag with Shift held inside a selection
+== Drag of a selection in a textarea
+dragstart at #area
+    types: text/plain
+    text/plain: 'Textarea'
+    text/html: ''
+drop at #target: 'Textarea'
+dragend at #area: copy
+textarea selection after the drop: 0-8
+== Drag of a selection in a password field
+done

@@ -57,6 +57,19 @@ unsafe extern "C" {
         x: f64,
         y: f64,
     );
+    /// Whether a drag of text can drop into the node: a text control that can be edited, or an editing host or
+    /// editable element.
+    fn web_html_is_text_drop_target(node: *mut c_void) -> bool;
+    /// Inserts the dropped text, and its markup if `html` is not 0, at the point in the visual viewport of the
+    /// document, first deleting the dragged selection if `is_move`. Returns whether the text was inserted.
+    fn web_html_insert_dropped_text(
+        document: *mut c_void,
+        text: usize,
+        html: usize,
+        is_move: bool,
+        visual_viewport_x: f64,
+        visual_viewport_y: f64,
+    ) -> bool;
 }
 
 /// The UIEvents::KeyModifier flags that the event handler passes.
@@ -81,6 +94,9 @@ pub(crate) struct DragAndDropInput {
     button: u32,
     buttons: u32,
     modifiers: u32,
+    /// Where a drop inserts dropped text, in the coordinates of the visual viewport.
+    visual_viewport_x: f64,
+    visual_viewport_y: f64,
 }
 
 impl DragAndDropInput {
@@ -113,6 +129,23 @@ impl DragAndDropInput {
 pub(crate) struct DraggedFile<'a> {
     contents: NativeFileBytes,
     name: LentUtf16String<'a>,
+}
+
+/// A selection that the user starts to drag, as Page/EventHandler.cpp passes it.
+#[repr(C)]
+pub(crate) struct DraggedSelection<'a> {
+    /// The Text node that the user started the drag on.
+    source_node: NonNull<c_void>,
+    /// The text of the selection.
+    text: LentUtf16String<'a>,
+    /// The markup of the selection, if it has any.
+    html: Option<LentUtf16String<'a>>,
+    /// The default feedback of the drag, whose ownership passes to the call, or null.
+    feedback: *mut NativeDragImage,
+    hot_spot_x: f64,
+    hot_spot_y: f64,
+    /// Whether the selection can be edited, so that a drop moves it.
+    is_editable: bool,
 }
 
 /// What an iteration of the drag-and-drop operation answers to the event handler, as Page/EventHandler.cpp's
@@ -172,6 +205,9 @@ pub(crate) struct DragAndDropOperation {
     /// https://html.spec.whatwg.org/multipage/dnd.html#current-drag-operation
     #[gc(untraced)]
     current_drag_operation: RefCell<Utf16FlyString>,
+    /// Whether a selection is being dragged, and if so, whether it can be edited.
+    #[gc(untraced = "a flag holds no GC cells")]
+    dragged_selection_is_editable: Option<bool>,
     /// Whether an iteration of the operation is running, which fires events whose listeners can send input.
     #[gc(untraced = "a flag holds no GC cells")]
     iteration_running: Cell<bool>,
@@ -322,8 +358,62 @@ impl DragAndDropOperation {
     /// Whether the node is a text control or an editing host or editable element, and the drag data store item list has
     /// an item with the drag data item type string "text/plain" and the drag data item kind text.
     fn allow_text_drop(&self, node: DomNode) -> bool {
-        // SAFETY: The node is live, and the call is made on the main thread.
-        self.drag_data_store().has_text_item() && unsafe { dom_steps::is_text_drop_target(node.cell()) }
+        // SAFETY: The node is live.
+        self.drag_data_store().has_text_item() && unsafe { web_html_is_text_drop_target(node.as_ptr()) }
+    }
+
+    /// The current drag operation of a drag of text over a text control, editing host, or editable element that does
+    /// not cancel the dragover event: "copy" or "move", as appropriate given the platform conventions.
+    fn default_text_drop_operation(&self, input: &DragAndDropInput) -> Utf16FlyString {
+        // NB: Like other browsers, dropping a selection that can be edited moves it, unless the platform's copy
+        //     modifier is held, while dropping anything else copies it.
+        let copy_modifier = if cfg!(target_os = "macos") {
+            KEY_MODIFIER_ALT
+        } else {
+            KEY_MODIFIER_CTRL
+        };
+        if self.dragged_selection_is_editable == Some(true) && input.modifiers & copy_modifier == 0 {
+            Utf16FlyString::from_utf8("move")
+        } else {
+            Utf16FlyString::from_utf8("copy")
+        }
+    }
+
+    /// Inserts the actual data of the first item in the drag data store item list to have a drag data item type string
+    /// of "text/plain" and a drag data item kind that is text at the drop point. Returns whether it was inserted.
+    fn insert_dropped_text(&self, document: DomNode, input: &DragAndDropInput) -> bool {
+        let drag_data_store = self.drag_data_store();
+        let mut text = None;
+        let mut html = None;
+        for index in 0..drag_data_store.len() {
+            let (is_file, type_string, data) = drag_data_store.item(index);
+            if is_file {
+                continue;
+            }
+            if text.is_none() && type_string == Utf16FlyString::from_utf8("text/plain") {
+                text = Some(data);
+            }
+            // AD-HOC: Like Blink, WebKit, and Gecko, keep the markup of the dropped text in an editing host.
+            else if html.is_none() && type_string == Utf16FlyString::from_utf8("text/html") {
+                html = Some(data);
+            }
+        }
+        let Some(text) = text else {
+            return false;
+        };
+        let is_move = self.dragged_selection_is_editable == Some(true)
+            && *self.current_drag_operation.borrow() == Utf16FlyString::from_utf8("move");
+        // SAFETY: The document is live, and the strings live for the call.
+        unsafe {
+            web_html_insert_dropped_text(
+                document.as_ptr(),
+                text.raw_identity(),
+                html.as_ref().map_or(0, Utf16String::raw_identity),
+                is_move,
+                input.visual_viewport_x,
+                input.visual_viewport_y,
+            )
+        }
     }
 
     fn show_drag_feedback(&self, input: &DragAndDropInput) {
@@ -468,7 +558,7 @@ impl DragAndDropOperation {
                     if self.allow_text_drop(current_target_element) {
                         // Set the current drag operation to either "copy" or "move", as appropriate given the platform
                         // conventions.
-                        Utf16FlyString::from_utf8("copy")
+                        self.default_text_drop_operation(input)
                     }
                     // -> Otherwise
                     else {
@@ -523,7 +613,8 @@ impl DragAndDropOperation {
         let fire = |target: Option<DomNode>, name: &str| {
             self.fire_a_drag_and_drop_event(vm, document, target, name, input, None)
         };
-        let result = self.run_the_last_iteration(cancelled, fire);
+        let insert_dropped_text = || self.insert_dropped_text(document, input);
+        let result = self.run_the_last_iteration(cancelled, fire, insert_dropped_text);
         self.reset();
         result
     }
@@ -533,6 +624,7 @@ impl DragAndDropOperation {
         &self,
         cancelled: Cancelled,
         fire: impl Fn(Option<DomNode>, &str) -> Ref<DragEvent>,
+        insert_dropped_text: impl FnOnce() -> bool,
     ) -> DragAndDropResult {
         // 4. Otherwise, if the user ended the drag-and-drop operation (e.g. by releasing the mouse button in a
         //    mouse-driven drag-and-drop interface), or if the drag event was canceled, then this will be the last
@@ -591,11 +683,14 @@ impl DragAndDropOperation {
                 //    item list has an item with the drag data item type string "text/plain" and the drag data item
                 //    kind text
                 if self.allow_text_drop(current_target) {
-                    // FIXME: Insert the actual data of the first item in the drag data store item list to have a drag
-                    //        data item type string of "text/plain" and a drag data item kind that is text into the
-                    //        text control or editing host or editable element in a manner consistent with
-                    //        platform-specific conventions (e.g. inserting it at the current mouse cursor position, or
-                    //        inserting it at the end of the field).
+                    // Insert the actual data of the first item in the drag data store item list to have a drag data
+                    // item type string of "text/plain" and a drag data item kind that is text into the text control or
+                    // editing host or editable element in a manner consistent with platform-specific conventions (e.g.
+                    // inserting it at the current mouse cursor position, or inserting it at the end of the field).
+                    // NB: A drop that inserts nothing, such as one of a selection onto itself, does nothing.
+                    if !insert_dropped_text() {
+                        *self.current_drag_operation.borrow_mut() = none();
+                    }
                 }
                 // -> Otherwise
                 else {
@@ -614,10 +709,13 @@ impl DragAndDropOperation {
         // -> If dropped is true, the current target element is a text control (see below), the current drag operation
         //    is "move", and the source of the drag-and-drop operation is a selection in the DOM that is entirely
         //    contained within an editing host
-        //        FIXME: Delete the selection.
+        //        Delete the selection.
         // -> If dropped is true, the current target element is a text control (see below), the current drag operation
         //    is "move", and the source of the drag-and-drop operation is a selection in a text control
-        //        FIXME: The user agent should delete the dragged selection from the relevant text control.
+        //        The user agent should delete the dragged selection from the relevant text control.
+        // INTEROP: Blink and Gecko delete a moved selection before inserting it at the drop point, firing deleteByDrag
+        //          before insertFromDrop, so that the dropped text is what ends up selected. We do too, as part of the
+        //          drop event's default action above.
         // -> If dropped is false or if the current drag operation is "none"
         if !dropped || *self.current_drag_operation.borrow() == none() {
             // The drag was canceled. If the platform conventions dictate that this be represented to the user (e.g. by
@@ -647,6 +745,7 @@ pub unsafe extern "C" fn web_html_start_drag_and_drop(
     drag_origin_y: f64,
     files: *mut DraggedFile<'_>,
     file_count: usize,
+    dragged_selection: Option<&DraggedSelection<'_>>,
 ) -> *mut c_void {
     let vm = document.vm();
     // SAFETY: The caller passes `file_count` files, whose contents pass to the call.
@@ -655,13 +754,14 @@ pub unsafe extern "C" fn web_html_start_drag_and_drop(
         .collect();
 
     // 1. Determine what is being dragged, as follows:
-    //    FIXME: If the drag operation was invoked on a selection, then it is the selection that is being dragged.
+    //    If the drag operation was invoked on a selection, then it is the selection that is being dragged.
+    //    NB: The event handler passes the dragged selection, if any.
     //    Otherwise, if the drag operation was invoked on a Document, it is the first element, going up the ancestor
     //    chain, starting at the node that the user tried to drag, that has the IDL attribute draggable set to true. If
     //    there is no such element, then nothing is being dragged; return, the drag-and-drop operation is never started.
     //    Otherwise, the drag operation was invoked outside the user agent's purview. What is being dragged is defined by
     //    the document or application where the drag was started.
-    let dragged_node = match dom_node(drag_target) {
+    let dragged_node = match dom_node(drag_target).filter(|_| dragged_selection.is_none()) {
         // SAFETY: The node is live, and the call is made on the main thread.
         Some(drag_target) => match unsafe { dom_steps::draggable_inclusive_ancestor(drag_target.cell()) } {
             Some(element) => Some(dom_node_of_cell(element)),
@@ -675,16 +775,19 @@ pub unsafe extern "C" fn web_html_start_drag_and_drop(
     let drag_data_store = DragDataStore::create();
 
     // 3. Establish which DOM node is the source node, as follows:
-    //    FIXME: If it is a selection that is being dragged, then the source node is the Text node that the user started
-    //           the drag on (typically the Text node that the user originally clicked). If the user did not specify a
-    //           particular node, for example if the user just told the user agent to begin a drag of "the selection",
-    //           then the source node is the first Text node containing a part of the selection.
+    //    If it is a selection that is being dragged, then the source node is the Text node that the user started the
+    //    drag on (typically the Text node that the user originally clicked). If the user did not specify a particular
+    //    node, for example if the user just told the user agent to begin a drag of "the selection", then the source node
+    //    is the first Text node containing a part of the selection.
     //    Otherwise, if it is an element that is being dragged, then the source node is the element that is being
     //    dragged.
     //    Otherwise, the source node is part of another document or application. When this specification requires that
     //    an event be dispatched at the source node in this case, the user agent must instead follow the
     //    platform-specific conventions relevant to that situation.
-    let source_node = dragged_node;
+    let source_node = match dragged_selection {
+        Some(dragged_selection) => dom_node(dragged_selection.source_node.as_ptr()),
+        None => dragged_node,
+    };
 
     // FIXME: 4. Determine the list of dragged nodes, as follows:
     //    If it is a selection that is being dragged, then the list of dragged nodes contains, in tree order, every node
@@ -699,6 +802,17 @@ pub unsafe extern "C" fn web_html_start_drag_and_drop(
     //        Text
     //    The actual data
     //        The text of the selection
+    if let Some(dragged_selection) = dragged_selection {
+        drag_data_store.add_text(
+            Utf16FlyString::from_utf8("text/plain"),
+            dragged_selection.text.to_utf16_string(),
+        );
+
+        // AD-HOC: Blink, WebKit, and Gecko also add the selection's markup, which a drop into an editing host keeps.
+        if let Some(html) = &dragged_selection.html {
+            drag_data_store.add_text(Utf16FlyString::from_utf8("text/html"), html.to_utf16_string());
+        }
+    }
     //    Otherwise, if any files are being dragged, then add one item per file to the drag data store item list, with
     //    their properties set as follows:
     //    The drag data item type string
@@ -733,6 +847,7 @@ pub unsafe extern "C" fn web_html_start_drag_and_drop(
     {
         // 1. Let urls be « ».
         // 2. For each node in the list of dragged nodes:
+        // FIXME: Look for links and images among the nodes of a dragged selection.
         // SAFETY: The node is live, and the call is made on the main thread.
         let urls = source_node.map_or(Vec::new(), |node| unsafe {
             dom_steps::urls_of_dragged_node(node.cell())
@@ -765,7 +880,12 @@ pub unsafe extern "C" fn web_html_start_drag_and_drop(
     //    selection, then the selection would likely be the basis for this feedback; if the user is dragging an element,
     //    then that element's rendering would be used; if the drag began outside the user agent, then the platform
     //    conventions for determining the drag feedback should be used).
-    if let Some(element) = source_node {
+    if let Some(dragged_selection) = dragged_selection {
+        // SAFETY: LibWeb hands over an image that it allocated with new, or null.
+        if let Some(image) = unsafe { super::drag_data_store::DragImage::adopt(dragged_selection.feedback) } {
+            drag_data_store.set_default_feedback(image, (dragged_selection.hot_spot_x, dragged_selection.hot_spot_y));
+        }
+    } else if let Some(element) = source_node {
         let (mut hot_spot_x, mut hot_spot_y) = (0.0, 0.0);
         // SAFETY: The element is live, and LibWeb hands over an image that it allocated with new, or null.
         let image = unsafe {
@@ -791,6 +911,7 @@ pub unsafe extern "C" fn web_html_start_drag_and_drop(
         immediate_user_selection: Cell::new(None),
         current_target_element: Cell::new(None),
         current_drag_operation: RefCell::new(none()),
+        dragged_selection_is_editable: dragged_selection.map(|dragged_selection| dragged_selection.is_editable),
         iteration_running: Cell::new(false),
         deferred_end: Cell::new(None),
     });

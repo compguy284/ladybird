@@ -579,7 +579,7 @@ fn exec_command_internal(
     //          whether a trailing line break is merely a placeholder. Record this before caret canonicalization can
     //          turn an element-level boundary into an equivalent text position.
     let range_before_command = active_range_points(main_thread, document);
-    let paste_started_in_text_node = is_user_input_type("insertFromPaste")
+    let paste_started_in_text_node = (is_user_input_type("insertFromPaste") || is_user_input_type("insertFromDrop"))
         && range_before_command.is_some_and(|(start, _)| is_text(start.0))
         // INTEROP: An Apple-interchange-newline represents an intentional paragraph boundary, not a fragment-ending
         //          placeholder. Blink and WebKit preserve the destination paragraph's trailing break in this case.
@@ -710,7 +710,11 @@ fn run_command(
 
     // AD-HOC: Record the mutations performed by the command action on the editing history, so the user can undo them.
     // NB: The early return below ends the recording itself, before the recording is ended explicitly.
-    let is_cut_or_paste = is_user_input_type("deleteByCut") || is_user_input_type("insertFromPaste");
+    // NB: Moving text by dragging it deletes and inserts it as a cut and paste would.
+    let is_cut_or_paste = is_user_input_type("deleteByCut")
+        || is_user_input_type("insertFromPaste")
+        || is_user_input_type("deleteByDrag")
+        || is_user_input_type("insertFromDrop");
     if let Some(affected_editing_host) = affected_editing_host {
         let mut category = UndoStepCategory::Other;
         // INTEROP: Cut and paste are standalone undo units in Chromium: they never coalesce with typing or deletion
@@ -834,7 +838,7 @@ fn run_command(
     let mut input_event = None;
     if affected_editing_host.is_some() && tree_was_modified {
         // INTEROP: When the command runs on behalf of a user cut or paste, the input event carries the user's input
-        //          type (deleteByCut or insertFromPaste) rather than the command's mapped value, like other browsers.
+        //          type (such as deleteByCut or insertFromPaste) rather than the command's mapped value, like other browsers.
         let input_type = match user_input_type {
             Some(input_type) => input_type,
             None => {

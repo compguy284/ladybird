@@ -1,0 +1,46 @@
+== Copy of page text into a textarea
+    beforeinput at #area: insertFromDrop 'Plain words'
+    input at #area: insertFromDrop
+    dragend: copy
+textarea: 'Into Plain words', selected 5-16, focused
+source: 'Plain words'
+== Move within a textarea
+    beforeinput at #area: deleteByDrag 'null'
+    input at #area: deleteByDrag
+    beforeinput at #area: insertFromDrop 'Hello '
+    input at #area: insertFromDrop
+    dragend: move
+textarea: 'worldHello ', selected 5-11, focused
+== Move within a textarea with Ctrl held copies
+    beforeinput at #area: insertFromDrop 'Hello '
+    input at #area: insertFromDrop
+    dragend: copy
+textarea: 'Hello worldHello ', selected 11-17, focused
+== Move from a textarea to an input
+    beforeinput at #area: deleteByDrag 'null'
+    input at #area: deleteByDrag
+    beforeinput at #field: insertFromDrop 'world'
+    input at #field: insertFromDrop
+    dragend: move
+textarea: 'Hello '
+input: 'world', selected 0-5, focused
+== Drop of a selection onto itself
+    dragend: none
+textarea: 'Hello world', selected 0-5, focused
+== Move within editable content
+    beforeinput at #editable: deleteByDrag 'null'
+    input at #editable: deleteByDrag
+    beforeinput at #editable: insertFromDrop 'one '
+    input at #editable: insertFromDrop
+editable: 'twoone ', selected 'one '
+== Copy of page text into editable content
+    beforeinput at #editable: insertFromDrop 'Plain words'
+    input at #editable: insertFromDrop
+    dragend: copy
+editable: 'Into:Plain words', selected 'Plain words'
+== Drop into a read-only textarea
+    dragend: none
+readonly: 'Read only'
+== Drop that the page cancels
+    dragend: move
+textarea: 'Hello world'

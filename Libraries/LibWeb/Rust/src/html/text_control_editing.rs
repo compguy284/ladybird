@@ -153,10 +153,13 @@ fn handle_insert_of_units(
     let selection_start = core.selection_start();
     let selection_end = core.selection_end();
 
-    // Record the edit on the document's editing history so the user can undo it. Pastes never
+    // Record the edit on the document's editing history so the user can undo it. Pastes and drops never
     // coalesce with typing, like in the editing host path.
     let is_input_type = |name: &str| units_equal_ascii(input_type.as_units(), name);
-    let category = if is_input_type("insertFromPaste") || is_input_type("insertReplacementText") {
+    let category = if is_input_type("insertFromPaste")
+        || is_input_type("insertFromDrop")
+        || is_input_type("insertReplacementText")
+    {
         UndoStepCategory::Other
     } else {
         UndoStepCategory::Insertion
@@ -181,6 +184,7 @@ fn handle_insert_of_units(
     let data_for_input_event = (is_input_type("insertText")
         || is_input_type("insertCompositionText")
         || is_input_type("insertFromPaste")
+        || is_input_type("insertFromDrop")
         || is_input_type("insertReplacementText"))
     .then_some(data_for_insertion);
 

@@ -14,6 +14,7 @@
 #include <AK/OwnPtr.h>
 #include <AK/RefCounted.h>
 #include <AK/RefPtr.h>
+#include <AK/Utf16String.h>
 #include <LibCompositing/Scrolling/AsyncScrollingState.h>
 #include <LibCompositing/Types.h>
 #include <LibGC/Cell.h>
@@ -58,6 +59,29 @@ namespace Web {
 
 struct ContextMenuMisspelling;
 
+// A selection the user started dragging, which is dragged instead of any draggable element.
+struct DraggedSelection {
+    // https://html.spec.whatwg.org/multipage/dnd.html#source-node
+    // The Text node that the user started the drag on.
+    GC::Ref<DOM::Node> source_node;
+    Utf16String text;
+    Utf16String html;
+
+    // The text control whose selection is dragged, and the dragged offsets in its value. Null for a selection in the
+    // document.
+    GC::Ptr<DOM::Element> text_control;
+    size_t text_control_start { 0 };
+    size_t text_control_end { 0 };
+
+    // The dragged selection in the document, which follows changes to the document.
+    GC::Ptr<DOM::Range> range;
+
+    // Whether the dragged selection can be edited, so that moving it deletes it.
+    bool is_editable { false };
+
+    void visit_edges(GC::Cell::Visitor&) const;
+};
+
 struct AsyncScrollOperation {
     GC::Ptr<HTML::LocalNavigable> navigable;
     Compositing::AsyncScrollOperationID operation_id { 0 };
@@ -75,6 +99,11 @@ class WEB_API EventHandler {
 
 public:
     EventHandler(Badge<HTML::LocalNavigable>, HTML::LocalNavigable&);
+
+    // Inserts dropped text into the text control or editable content at the drop point, first deleting the dragged
+    // selection if the drop moves it, as the drag-and-drop operation's default action of a drop. Returns whether the
+    // text was inserted.
+    bool insert_dropped_text(DOM::Document&, CSSPixelPoint visual_viewport_position, Utf16String const& text, Optional<Utf16String> const& html, bool is_move);
     ~EventHandler();
 
     void visit_edges(GC::Cell::Visitor& visitor) const;
@@ -229,6 +258,8 @@ public:
 
 private:
     bool should_ignore_device_input_event() const;
+    void end_drag_and_drop_operation();
+    void delete_dragged_selection(DOM::Document&, DraggedSelection const&);
     void record_input_routing(InputRoutingDecision, Optional<AsyncScrollNodeStableID> scroller = {}, GC::Ptr<DOM::Node const> target = {}, InputTraceStage = InputTraceStage::WebContent);
     GC::Ptr<DOM::Node> scroll_target_for_key_input() const;
     int page_scroll_distance_for_key_input() const;
@@ -459,6 +490,8 @@ private:
     OwnPtr<MiddleButtonScrollHandler> m_middle_button_scroll_handler;
     // The drag-and-drop operation in progress, a cell of Bindings/Rust/src/html/drag_and_drop.rs.
     GC::Ptr<GC::ForeignCell> m_drag_and_drop_operation;
+    // The selection that the drag-and-drop operation in progress drags, if any.
+    Optional<DraggedSelection> m_dragged_selection;
 
     GC::Weak<DOM::Element> m_keyboard_activation_target;
     Optional<UIEvents::KeyCode> m_held_scroll_key;
