@@ -231,6 +231,8 @@ pub enum InputType {
     DeleteHardLineForward,
     DeleteByCut,
     InsertCompositionText,
+    InsertFromDrop,
+    DeleteByDrag,
     HistoryUndo,
     HistoryRedo,
 }
@@ -251,6 +253,8 @@ impl InputType {
             Self::DeleteHardLineForward => ak::fly_string!("deleteHardLineForward"),
             Self::DeleteByCut => ak::fly_string!("deleteByCut"),
             Self::InsertCompositionText => ak::fly_string!("insertCompositionText"),
+            Self::InsertFromDrop => ak::fly_string!("insertFromDrop"),
+            Self::DeleteByDrag => ak::fly_string!("deleteByDrag"),
             Self::HistoryUndo => ak::fly_string!("historyUndo"),
             Self::HistoryRedo => ak::fly_string!("historyRedo"),
         }
@@ -437,7 +441,7 @@ impl InputData {
         }
     }
 
-    fn string(string: &ak::Utf16String) -> Self {
+    pub(crate) fn string(string: &ak::Utf16String) -> Self {
         Self {
             string: string.raw_identity(),
             code_point: 0,
@@ -447,7 +451,16 @@ impl InputData {
         }
     }
 
-    fn none() -> Self {
+    /// The text and, if it comes with any, its HTML, which the caller keeps alive across the hook.
+    pub(crate) fn string_with_html(string: &ak::Utf16String, html: Option<&ak::Utf16String>) -> Self {
+        Self {
+            html: html.map_or(0, ak::Utf16String::raw_identity),
+            has_html: html.is_some(),
+            ..Self::string(string)
+        }
+    }
+
+    pub(crate) fn none() -> Self {
         Self {
             string: 0,
             code_point: 0,
@@ -696,6 +709,42 @@ fn key_input_state(main_thread: &mut MainThread<'_>, handler: EventHandlerRef) -
         focused_event_handler,
         facts,
     }
+}
+
+/// Whether `document` is still the active document of the navigable of `handler`, and fully active, after steps that
+/// ran script.
+pub(crate) fn is_active_document_of(
+    main_thread: &mut MainThread<'_>,
+    handler: EventHandlerRef,
+    document: NodeRef,
+) -> bool {
+    key_input_state(main_thread, handler).is_active_and_fully_active(document)
+}
+
+/// The active document of the navigable of `handler`, if it is fully active.
+pub(crate) fn fully_active_document_of(main_thread: &mut MainThread<'_>, handler: EventHandlerRef) -> Option<NodeRef> {
+    let state = key_input_state(main_thread, handler);
+    state.active_document().filter(|_| state.fully_active)
+}
+
+/// The InputEventsTarget of the active document of the navigable of `handler`, as
+/// Document::active_input_events_target() gives it.
+pub(crate) fn active_input_events_target_of(
+    main_thread: &mut MainThread<'_>,
+    handler: EventHandlerRef,
+) -> Option<InputEventsTarget> {
+    key_input_state(main_thread, handler).input_events_target(main_thread)
+}
+
+/// Fires a beforeinput event with the input type and `data` in the navigable of `handler`, for steps that make the edit
+/// themselves. Answers Cancelled where the event was canceled. Runs script.
+pub(crate) fn fire_beforeinput_event_for(
+    main_thread: &mut MayRunScript<'_>,
+    handler: EventHandlerRef,
+    input_type: InputType,
+    data: InputData,
+) -> EventResult {
+    KeyInput::new(main_thread, handler).fire_beforeinput_event(handler, input_type, data, None)
 }
 
 /// Whether typing the code point ends a word, for which the user may have a replacement, see editing/text_replacement.rs.
@@ -1055,7 +1104,23 @@ impl InputEventsTarget {
         );
     }
 
-    fn delete(self, main_thread: &mut MayRunScript<'_>, input_type: InputType) {
+    /// Inserts the text of `data`, and its HTML, if any, as handle_insert_from_clipboard() does, with the input type.
+    pub(crate) fn insert_from_clipboard(
+        self,
+        main_thread: &mut MayRunScript<'_>,
+        input_type: InputType,
+        data: InputData,
+    ) {
+        self.edit(
+            main_thread,
+            InputEventsTargetEdit::InsertFromClipboard,
+            input_type,
+            data,
+            0,
+        );
+    }
+
+    pub(crate) fn delete(self, main_thread: &mut MayRunScript<'_>, input_type: InputType) {
         self.edit(
             main_thread,
             InputEventsTargetEdit::Delete,

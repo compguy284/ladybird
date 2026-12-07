@@ -14,9 +14,11 @@ use libjs_rust::api::{MarkedVec, Vm};
 use libweb_rust::dom::cssom_view;
 use libweb_rust::html::cursor::{FfiPageCursor, StandardCursor};
 use libweb_rust::html::hover_link::{HoverReport, PageHoverLink, report_hovered_node};
+use libweb_rust::html::key_input::EventHandlerRef;
 use libweb_rust::html::pointer_input;
 
 use super::contact::ContentPointers;
+use super::key_input::event_handler_of;
 use super::{NodeSlot, Pointers, is_connected};
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::world::on_main_thread;
@@ -43,6 +45,9 @@ pub(crate) struct MouseContext<'a> {
     is_local_root: bool,
     /// Whether a scroll of the user's is in flight in the navigable.
     has_user_scroll_in_flight: bool,
+    /// The cell of the pointers of the navigable, which the steps of key input take as its event handler. A drop inserts
+    /// dropped text in its active document.
+    pub(super) event_handler: EventHandlerRef,
 }
 
 impl MouseContext<'_> {
@@ -52,6 +57,9 @@ impl MouseContext<'_> {
             input_event_id: self.input_event_id_or_last_handled(vm, super::node_document(vm, container)),
             is_local_root: false,
             has_user_scroll_in_flight: content.has_user_scroll_in_flight,
+            event_handler: content
+                .local()
+                .map_or(EventHandlerRef::NULL, |pointers| event_handler_of(&pointers)),
             ..*self
         }
     }

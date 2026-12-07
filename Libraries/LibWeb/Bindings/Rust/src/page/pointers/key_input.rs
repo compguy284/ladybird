@@ -29,7 +29,7 @@ use crate::bindings::dom_node::DomNode;
 use crate::bindings::world::on_main_thread;
 use crate::html::navigable_scrolling::for_pointers as scrolls;
 
-fn event_handler_of(pointers: &LentPointers) -> EventHandlerRef {
+pub(super) fn event_handler_of(pointers: &LentPointers) -> EventHandlerRef {
     // SAFETY: These are the pointers of a navigable.
     unsafe { EventHandlerRef::from_cell(NonNull::from(pointers).cast()) }
 }

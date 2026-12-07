@@ -86,6 +86,8 @@ MouseContext EventHandler::mouse_context() const
         .handles_outdated_input = m_handling_outdated_input,
         .is_local_root = m_navigable->is_local_root(),
         .has_user_scroll_in_flight = m_navigable->has_scrolling_work(HTML::ScrollingWork::HasUserScrollInFlight),
+        // NB: The pointers are made on first use, which may be this one.
+        .event_handler = &const_cast<EventHandler*>(this)->pointers(),
     };
 }
 

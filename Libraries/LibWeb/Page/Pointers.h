@@ -34,6 +34,9 @@ struct MouseContext {
     bool handles_outdated_input;
     bool is_local_root;
     bool has_user_scroll_in_flight;
+    // The cell of the pointers of the navigable, which the steps of key input take as its event handler. A drop inserts
+    // dropped text in its active document.
+    GC::ForeignCell* event_handler;
 };
 
 // The input of the mouse.

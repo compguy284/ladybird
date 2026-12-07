@@ -58,6 +58,8 @@
     }
 
     function drag(element) {
+        // A press on a selection that shows starts dragging it. A control without the focus does not show its selection.
+        document.activeElement.blur();
         const { left, top, height } = element.getBoundingClientRect();
         const y = top + height / 2;
         internals.mouseMove(left + 32, y);
