@@ -598,6 +598,8 @@ interface Internals {
     undefined setMediaType(DOMString mediaType);
     DOMString pageGeometry(boolean isFirst, boolean isLeft, boolean isBlank);
     DOMString printLayout();
+    // The PDF document the page prints to, as a string of Latin-1 characters, one for each byte.
+    DOMString printToPDF();
     // Simulates the window gaining or losing focus (e.g. browser chrome or another window taking focus).
     undefined setPageFocus(boolean hasFocus);
     // Simulates the page being shown or hidden (e.g. switching to another tab). Accepts "visible" or "hidden".

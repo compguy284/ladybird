@@ -1,0 +1,16 @@
+default pages:
+  starts with "%PDF-1.4", ends with "%%EOF"
+  3 pages, /MediaBox [0 0 612 792]
+  body on screen is 800px wide
+A4 landscape:
+  starts with "%PDF-1.4", ends with "%%EOF"
+  4 pages, /MediaBox [0 0 842 595]
+  body on screen is 800px wide
+a larger first page:
+  starts with "%PDF-1.4", ends with "%%EOF"
+  1 pages, /MediaBox [0 0 750 2250]
+  body on screen is 800px wide
+one page:
+  starts with "%PDF-1.4", ends with "%%EOF"
+  1 pages, /MediaBox [0 0 612 792]
+  body on screen is 800px wide

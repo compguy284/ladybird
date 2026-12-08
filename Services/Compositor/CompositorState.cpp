@@ -36,7 +36,10 @@
 #include <LibMediaCodecs/VideoSurface.h>
 #include <LibWebCommon/Page/Screenshot.h>
 #include <core/SkCanvas.h>
+#include <core/SkDocument.h>
 #include <core/SkImage.h>
+#include <core/SkStream.h>
+#include <docs/SkPDFDocument.h>
 
 #ifdef USE_DIRECTX
 #    include <LibGfx/Direct3DContext.h>
@@ -1206,25 +1209,170 @@ bool CompositorState::context_holds_fonts(Web::CompositorContextId context_id, R
     return true;
 }
 
-bool CompositorState::stage_rasterization(ConnectionFromWebContent& client, u64 token, ReadonlySpan<Compositing::DisplayListFontDescription> fonts, ReadonlySpan<Compositing::ImageFrameResourceId> image_frame_ids, Compositing::RegisteredTypefaces const& registered_typefaces, Gfx::ShareableBitmap target_bitmap)
+struct CompositorState::StagedRasterization::StagedPdf {
+    AK_ALLOC_WITH_KMALLOC;
+
+    Vector<PdfPage> pages;
+    float device_pixels_per_css_pixel { 1 };
+    SkDynamicMemoryWStream stream;
+    sk_sp<SkDocument> document;
+    // The pages are drawn in order, each between begin_staged_pdf_page() and end_staged_pdf_page().
+    size_t next_page_index { 0 };
+    bool page_is_open { false };
+};
+
+CompositorState::StagedRasterization::StagedRasterization() = default;
+
+CompositorState::StagedRasterization::~StagedRasterization()
+{
+    // NB: The player and surface draw into the document's canvas, so they go before it.
+    player = nullptr;
+    target_surface = nullptr;
+    pdf = nullptr;
+}
+
+CompositorState::StagedRasterization* CompositorState::add_staged_rasterization(ConnectionFromWebContent& client, u64 token, ReadonlySpan<Compositing::DisplayListFontDescription> fonts, ReadonlySpan<Compositing::ImageFrameResourceId> image_frame_ids, Compositing::RegisteredTypefaces const& registered_typefaces)
 {
     // WebContent waits for each rasterization it stages, so it has only the one in flight per thread that rasterizes.
     static constexpr size_t maximum_staged_rasterizations_per_client = 16;
     auto& staged = m_staged_rasterizations.ensure(client.web_content_client_id());
     if (staged.contains(token) || staged.size() >= maximum_staged_rasterizations_per_client)
-        return false;
+        return nullptr;
     auto rasterization = make<StagedRasterization>();
     if (!rasterization->fonts.add_described_fonts_made_of_registered_typefaces(fonts, registered_typefaces))
-        return false;
+        return nullptr;
     Vector<u64> ids_of_image_frames;
     ids_of_image_frames.ensure_capacity(image_frame_ids.size());
     for (auto image_frame_id : image_frame_ids)
         ids_of_image_frames.unchecked_append(image_frame_id.value());
     if (!rasterization->image_frames.take_registered(ids_of_image_frames, client.registered_image_frames()))
-        return false;
+        return nullptr;
     rasterization->canvas_surfaces = OwnedCanvasSurfaces { m_canvas_surface_registry, client.canvas_surface_owner_id() };
-    rasterization->target_bitmap = move(target_bitmap);
+    auto* result = rasterization.ptr();
     staged.set(token, move(rasterization));
+    return result;
+}
+
+bool CompositorState::stage_rasterization(ConnectionFromWebContent& client, u64 token, ReadonlySpan<Compositing::DisplayListFontDescription> fonts, ReadonlySpan<Compositing::ImageFrameResourceId> image_frame_ids, Compositing::RegisteredTypefaces const& registered_typefaces, Gfx::ShareableBitmap target_bitmap)
+{
+    auto* rasterization = add_staged_rasterization(client, token, fonts, image_frame_ids, registered_typefaces);
+    if (!rasterization)
+        return false;
+    rasterization->target_bitmap = move(target_bitmap);
+    return true;
+}
+
+// A document has no more pages than this, as LibWeb lays them out.
+static constexpr size_t maximum_pdf_page_count = 10'000;
+// The largest page box, in CSS pixels: 200 inches on a side, the most that PDF readers commonly accept.
+static constexpr float maximum_pdf_page_dimension = 200 * 96;
+
+static bool is_valid_pdf_page(CompositorState::PdfPage const& page)
+{
+    auto is_finite_rect = [](Gfx::FloatRect const& rect) {
+        return isfinite(rect.x()) && isfinite(rect.y()) && isfinite(rect.width()) && isfinite(rect.height()) && rect.width() >= 0 && rect.height() >= 0;
+    };
+    return isfinite(page.page_size.width()) && isfinite(page.page_size.height())
+        && page.page_size.width() > 0 && page.page_size.height() > 0
+        && page.page_size.width() <= maximum_pdf_page_dimension && page.page_size.height() <= maximum_pdf_page_dimension
+        && is_finite_rect(page.page_area) && is_finite_rect(page.document_rect);
+}
+
+bool CompositorState::stage_pdf_rendering(ConnectionFromWebContent& client, u64 token, ReadonlySpan<Compositing::DisplayListFontDescription> fonts, ReadonlySpan<Compositing::ImageFrameResourceId> image_frame_ids, Compositing::RegisteredTypefaces const& registered_typefaces, Vector<PdfPage> pages, float device_pixels_per_css_pixel, String const& title)
+{
+    if (pages.is_empty() || pages.size() > maximum_pdf_page_count || !all_of(pages, is_valid_pdf_page))
+        return false;
+    if (!isfinite(device_pixels_per_css_pixel) || device_pixels_per_css_pixel <= 0)
+        return false;
+    auto* rasterization = add_staged_rasterization(client, token, fonts, image_frame_ids, registered_typefaces);
+    if (!rasterization)
+        return false;
+    auto pdf = make<StagedRasterization::StagedPdf>();
+    pdf->pages = move(pages);
+    pdf->device_pixels_per_css_pixel = device_pixels_per_css_pixel;
+    SkPDF::Metadata metadata;
+    metadata.fTitle = SkString(title.bytes_as_string_view().characters_without_null_termination(), title.bytes_as_string_view().length());
+    metadata.fCreator = "Ladybird";
+    // FIXME: Encode images as JPEG where they come from JPEGs, once Skia's JPEG codecs are available here.
+    metadata.allowNoJpegs = true;
+    pdf->document = SkPDF::MakeDocument(&pdf->stream, metadata);
+    if (!pdf->document) {
+        finish_staged_rasterization(client.web_content_client_id(), token);
+        return false;
+    }
+    rasterization->pdf = move(pdf);
+    return true;
+}
+
+// PDF pages are measured in points, of which there are 72 to the inch, as there are 96 CSS pixels.
+static constexpr float pdf_points_per_css_pixel = 72.f / 96.f;
+
+bool CompositorState::begin_staged_pdf_page(WebContentClientId client, u64 token, u64 page_index, Compositing::RustFFI::FfiRasterPainter& painter)
+{
+    auto* rasterization = staged_rasterization(client, token);
+    if (!rasterization || !rasterization->pdf)
+        return false;
+    auto& pdf = *rasterization->pdf;
+    if (pdf.page_is_open || page_index != pdf.next_page_index || page_index >= pdf.pages.size())
+        return false;
+    auto const& page = pdf.pages[page_index];
+
+    auto* canvas = pdf.document->beginPage(page.page_size.width() * pdf_points_per_css_pixel, page.page_size.height() * pdf_points_per_css_pixel);
+    if (!canvas)
+        return false;
+    pdf.page_is_open = true;
+    // The page area shows its part of the document, whose display list is in device pixels.
+    canvas->scale(pdf_points_per_css_pixel, pdf_points_per_css_pixel);
+    canvas->clipRect(SkRect::MakeXYWH(page.page_area.x(), page.page_area.y(), page.page_area.width(), page.page_area.height()));
+    canvas->translate(page.page_area.x() - page.document_rect.x(), page.page_area.y() - page.document_rect.y());
+    canvas->scale(1 / pdf.device_pixels_per_css_pixel, 1 / pdf.device_pixels_per_css_pixel);
+
+    Gfx::IntSize size_in_device_pixels {
+        static_cast<int>(ceilf(page.page_size.width() * pdf.device_pixels_per_css_pixel)),
+        static_cast<int>(ceilf(page.page_size.height() * pdf.device_pixels_per_css_pixel)),
+    };
+    rasterization->target_surface = Gfx::PaintingSurface::wrap_canvas(*canvas, size_in_device_pixels);
+    rasterization->player = make<DisplayListPlayerSkia>(RefPtr<Gfx::SkiaBackendContext> {});
+    DisplayListPlayerSkia::CurrentVideoFrame current_video_frame;
+    if (auto web_content_client = m_web_content_clients.get(client); web_content_client.has_value()) {
+        current_video_frame = [this, &web_content_client = *web_content_client.value()](Media::VideoSinkHandle handle) {
+            return this->current_video_frame(web_content_client, handle);
+        };
+    }
+    painter = rasterization->player->begin_painting(*rasterization->target_surface, rasterization->fonts, &rasterization->image_frames, rasterization->raster_cache, &*rasterization->canvas_surfaces, move(current_video_frame));
+    return true;
+}
+
+void CompositorState::end_staged_pdf_page(WebContentClientId client, u64 token)
+{
+    auto* rasterization = staged_rasterization(client, token);
+    if (!rasterization || !rasterization->pdf || !rasterization->pdf->page_is_open)
+        return;
+    if (auto& player = rasterization->player) {
+        player->end_painting();
+        player = nullptr;
+    }
+    rasterization->target_surface = nullptr;
+    rasterization->pdf->document->endPage();
+    rasterization->pdf->page_is_open = false;
+    ++rasterization->pdf->next_page_index;
+}
+
+bool CompositorState::finish_staged_pdf(WebContentClientId client, u64 token, void* context, void (*receive)(void*, u8 const*, size_t))
+{
+    auto staged = m_staged_rasterizations.find(client);
+    if (staged == m_staged_rasterizations.end())
+        return false;
+    auto rasterization = staged->value.take(token);
+    if (!rasterization.has_value() || !(*rasterization)->pdf)
+        return false;
+    auto& pdf = *(*rasterization)->pdf;
+    // A document is finished only once every one of its pages was drawn.
+    if (pdf.page_is_open || pdf.next_page_index != pdf.pages.size())
+        return false;
+    pdf.document->close();
+    auto data = pdf.stream.detachAsData();
+    receive(context, data->bytes(), data->size());
     return true;
 }
 
@@ -1813,6 +1961,9 @@ RustFFI::FfiRasterHost CompositorState::raster_host(CompositorState& state)
         .staged_rasterization_has_resources = [](void* host, u64 client, u64 token, ReadonlySpan<u64> font_ids, ReadonlySpan<u64> image_frame_ids) { return state_of(host).staged_rasterization_has_resources(WebContentClientId { client }, token, font_ids, image_frame_ids); },
         .begin_staged_rasterization = [](void* host, u64 client, u64 token, Compositing::RustFFI::FfiRasterPainter* painter) { return state_of(host).begin_staged_rasterization(WebContentClientId { client }, token, *painter); },
         .finish_staged_rasterization = [](void* host, u64 client, u64 token) { state_of(host).finish_staged_rasterization(WebContentClientId { client }, token); },
+        .begin_staged_pdf_page = [](void* host, u64 client, u64 token, u64 page_index, Compositing::RustFFI::FfiRasterPainter* painter) { return state_of(host).begin_staged_pdf_page(WebContentClientId { client }, token, page_index, *painter); },
+        .end_staged_pdf_page = [](void* host, u64 client, u64 token) { state_of(host).end_staged_pdf_page(WebContentClientId { client }, token); },
+        .finish_staged_pdf = [](void* host, u64 client, u64 token, void* context, void (*receive)(void*, u8 const*, size_t)) { return state_of(host).finish_staged_pdf(WebContentClientId { client }, token, context, receive); },
         .reserve_canvas_ids = [](void* host, u64 count) { return state_of(host).m_canvas_surface_registry.reserve_canvas_ids(count).value(); },
         .create_canvas_2d_context = [](void* host, u64 client, Compositing::CanvasId canvas_id, Gfx::IntSize size, bool alpha, bool will_read_frequently, Web::Bindings::PredefinedColorSpace color_space) { return state_of(host).canvas_host_of(WebContentClientId { client }).create_2d_context(canvas_id, size, alpha, will_read_frequently, Compositing::gfx_color_space_for(color_space)); },
         .destroy_canvas_2d_context = [](void* host, u64 client, Compositing::CanvasId canvas_id) { state_of(host).canvas_host_of(WebContentClientId { client }).destroy_2d_context(canvas_id); },

@@ -27,6 +27,7 @@ pub enum PreparedWebContentMessage {
     DisplayList(Box<PreparedDisplayListUpdate>),
     VisualContextTree(Box<PreparedVisualContextUpdate>),
     RasterizeDisplayList(Box<PreparedRasterization>),
+    RenderDisplayListToPdf(Box<PreparedRasterization>),
     Canvas2dStream(UpdateCanvas2dStream),
 }
 
@@ -56,6 +57,20 @@ impl PreparedWebContentMessage {
             RasterizeDisplayList::MESSAGE_ID => |decoder, _, _, mapper| {
                 Ok(Self::RasterizeDisplayList(Box::new(PreparedRasterization::new(
                     decoder.decode()?,
+                    mapper,
+                ))))
+            },
+            // NB: A display list drawn into a PDF is received and checked as one to rasterize, unscrolled and whole.
+            RenderDisplayListToPdf::MESSAGE_ID => |decoder, _, _, mapper| {
+                let message: RenderDisplayListToPdf = decoder.decode()?;
+                Ok(Self::RenderDisplayListToPdf(Box::new(PreparedRasterization::new(
+                    RasterizeDisplayList {
+                        token: message.token,
+                        display_list: message.display_list,
+                        visual_context_tree: message.visual_context_tree,
+                        scroll_offsets: Vec::new(),
+                        inside_context: None,
+                    },
                     mapper,
                 ))))
             },

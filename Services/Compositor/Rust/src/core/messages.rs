@@ -40,10 +40,10 @@ use libcompositing_rust::ipc_types::compositor_web_content_server::messages::{
     CreateWebglContext, CreateWebglContextResponse, DestroyCanvas2dContext, DestroyWebglContext,
     HurryRenderingOpportunity, InvalidateKeyboardScrollState, InvalidateKeyboardScrollStateResponse,
     InvalidateWheelEventListenerState, PresentFrame, RasterizeDisplayList, RasterizeDisplayListResponse,
-    ReadBackCanvas2dPixels, ReadBackCanvas2dPixelsResponse, RequestRenderingOpportunity, ReserveCanvasIds,
-    ReserveCanvasIdsResponse, RouteFirstWheelStepForTesting, RouteFirstWheelStepForTestingResponse,
-    ScrollStateForTesting, ScrollStateForTestingResponse, SetParentContext, StopPresentingToClient,
-    TakeInputTraceForTesting, TakeInputTraceForTestingResponse, TakePendingAsyncScrollUpdates,
+    ReadBackCanvas2dPixels, ReadBackCanvas2dPixelsResponse, RenderDisplayListToPdf, RenderDisplayListToPdfResponse,
+    RequestRenderingOpportunity, ReserveCanvasIds, ReserveCanvasIdsResponse, RouteFirstWheelStepForTesting,
+    RouteFirstWheelStepForTestingResponse, ScrollStateForTesting, ScrollStateForTestingResponse, SetParentContext,
+    StopPresentingToClient, TakeInputTraceForTesting, TakeInputTraceForTestingResponse, TakePendingAsyncScrollUpdates,
     TakePendingAsyncScrollUpdatesResponse, TakeWheelEventFromMainThread, TakeWheelEventFromMainThreadResponse,
     UpdateCanvas2dStream, UpdateDisplayList, UpdateScrollState, UpdateVisualContextTree, WebglClearDrawingBuffer,
     WebglCommands, WebglCommandsFromSharedBuffer, WebglDrainCommandBuffer, WebglDrainCommandBufferResponse,
@@ -239,6 +239,14 @@ impl MessagesFromWebContent<'_> {
                 };
                 return Ok(Some(response.encode_message()?));
             }
+            PreparedWebContentMessage::RenderDisplayListToPdf(message) => {
+                let pdf = self.render_staged_display_list_to_pdf(*message)?;
+                let response = RenderDisplayListToPdfResponse {
+                    success: pdf.is_some(),
+                    pdf: pdf.unwrap_or_default(),
+                };
+                return Ok(Some(response.encode_message()?));
+            }
             PreparedWebContentMessage::Canvas2dStream(message) => {
                 let canvases_that_presented = self
                     .core
@@ -312,6 +320,71 @@ impl MessagesFromWebContent<'_> {
             replay_display_list(&tree, &storage, root_group_color, &frame, selection, start, painter);
         });
         Ok(success)
+    }
+}
+
+impl MessagesFromWebContent<'_> {
+    /// Draws a prepared list into the pages of the PDF staged for it, and answers the bytes of the document, if it
+    /// could be drawn.
+    fn render_staged_display_list_to_pdf(
+        &mut self,
+        message: PreparedRasterization,
+    ) -> Result<Option<Vec<u8>>, Misbehavior> {
+        let raster = self.core.raster();
+        let (client, token) = (self.client_id.0, message.token);
+        let not_rendered = |reason: &str| {
+            let _ = writeln!(
+                std::io::stderr(),
+                "Compositor: Not drawing display list from WebContent into a PDF: {reason}"
+            );
+            raster.discard_staged_rasterization(client, token);
+            Ok(None)
+        };
+        let Rasterization {
+            storage,
+            tree,
+            image_frame_ids,
+            root_group_color,
+            ..
+        } = match message.rasterization {
+            Ok(rasterization) => rasterization,
+            Err(RasterizationFailure::Receive(error)) => {
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "Compositor: Rejecting display list to draw into a PDF from WebContent: {error}"
+                );
+                raster.discard_staged_rasterization(client, token);
+                return Err(Misbehavior(
+                    "WebContent asked to draw a display list into a PDF that its shared buffer does not hold",
+                ));
+            }
+            Err(RasterizationFailure::Misbehavior(reason)) => {
+                raster.discard_staged_rasterization(client, token);
+                return Err(Misbehavior(reason));
+            }
+            Err(RasterizationFailure::Skip(reason)) => return not_rendered(reason),
+        };
+        if !raster.staged_rasterization_has_resources(client, token, &storage.summary().font_ids, &image_frame_ids) {
+            return not_rendered("Display list draws resources that were not staged for it");
+        }
+        // Each page draws the whole list, which the page clips to the part of the document it shows.
+        let time_ns = self.now.nanoseconds();
+        let mut page_index = 0;
+        while raster.render_staged_pdf_page(client, token, page_index, |painter| {
+            let start = painter.start;
+            replay_display_list(
+                &tree,
+                &storage,
+                root_group_color,
+                &ReplayFrame::unscrolled(time_ns),
+                ReplaySelection::default(),
+                start,
+                painter,
+            );
+        }) {
+            page_index += 1;
+        }
+        Ok(raster.finish_staged_pdf(client, token))
     }
 }
 
@@ -761,6 +834,13 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
     }
 
     fn rasterize_display_list(&mut self, _: RasterizeDisplayList) -> Result<RasterizeDisplayListResponse, Misbehavior> {
+        unreachable!("this message is prepared on the client work queue")
+    }
+
+    fn render_display_list_to_pdf(
+        &mut self,
+        _: RenderDisplayListToPdf,
+    ) -> Result<RenderDisplayListToPdfResponse, Misbehavior> {
         unreachable!("this message is prepared on the client work queue")
     }
 

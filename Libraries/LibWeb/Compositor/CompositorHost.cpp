@@ -220,6 +220,14 @@ bool CompositorHost::rasterize_last_recording(Layout::RustFFI::DocumentHost cons
     return connection->rasterize_last_recording(document_host, read, move(target));
 }
 
+Optional<ByteBuffer> CompositorHost::render_last_recording_to_pdf(Layout::RustFFI::DocumentHost const& document_host, Layout::BegunRead const& read, ReadonlySpan<float> pages, float device_pixels_per_css_pixel, StringView title) const
+{
+    auto* connection = compositor_connection();
+    if (!connection)
+        return {};
+    return connection->render_last_recording_to_pdf(document_host, read, pages, device_pixels_per_css_pixel, title);
+}
+
 bool CompositorHost::rasterize_element(Layout::RustFFI::DocumentHost const& document_host, Layout::BegunRead const& read, Compositing::RustFFI::NodeSlotId viewport, Layout::RustFFI::FfiRecordingInputs const& inputs, Compositing::RustFFI::NodeSlotId element, Layout::RustFFI::FfiRecordingPublishCallbacks const& publish, Optional<CSSPixelSize> maximum_size, Optional<CSSPixelPoint> point_in_viewport, Layout::RustFFI::FfiElementRasterTarget const& target, CSSPixelSize& size, CSSPixelPoint& point_in_raster) const
 {
     auto* connection = compositor_connection();

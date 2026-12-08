@@ -399,6 +399,7 @@ public:
     void set_media_type(Utf16String const& media_type);
     Utf16String page_geometry(bool is_first, bool is_left, bool is_blank);
     Utf16String print_layout();
+    Utf16String print_to_pdf();
     void set_page_focus(bool has_focus);
     void set_system_visibility_state(Utf16String const& state);
     void set_hidden_document_timer_wake_up_interval(double milliseconds);

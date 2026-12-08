@@ -24,8 +24,10 @@ use crate::painting::vector_image_records::{VectorImageRecords, display_list_hol
 use crate::painting::visual_context::{SpatialData, SpatialNodeTransforms, VisualContextTree, WorldTransforms};
 use crate::render_state::DocumentHost;
 use libcompositing_rust::display_list::raster_inside_context::RasterInsideContext;
-use libcompositing_rust::ipc_types::Compositing_DisplayListProperties;
-use libcompositing_rust::ipc_types::compositor_web_content_server::messages::RasterizeDisplayList;
+use libcompositing_rust::ipc_types::compositor_web_content_server::messages::{
+    RasterizeDisplayList, RenderDisplayListToPdf,
+};
+use libcompositing_rust::ipc_types::{Compositing_DisplayListProperties, SharedDisplayList};
 use libgfx_rust::font::FontHandle;
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libgfx_rust::{FloatPoint, FloatRect, IntSize, ScalingMode};
@@ -162,7 +164,29 @@ pub(crate) fn rasterize(
     if !unsafe { poster.stage_rasterization(token, &fonts, &image_frames, target_bitmap) } {
         return RasterizationOutcome::NotRasterized;
     }
-    // The list goes whole, as chunks named by what the compositor replays.
+    let Some(display_list) = share_whole_display_list(poster, &display_list, &tree, root_group_color) else {
+        return RasterizationOutcome::NotRasterized;
+    };
+    match connection.send_sync(RasterizeDisplayList {
+        token,
+        display_list,
+        visual_context_tree: tree,
+        scroll_offsets,
+        inside_context,
+    }) {
+        Some(response) if response.success => RasterizationOutcome::Rasterized,
+        Some(_) => RasterizationOutcome::NotRasterized,
+        None => RasterizationOutcome::CompositorLost,
+    }
+}
+
+/// Places a whole display list in shared memory for the compositor, as chunks named by what it replays.
+fn share_whole_display_list(
+    poster: &CompositorPoster,
+    display_list: &RecordedDisplayList,
+    tree: &VisualContextTree,
+    root_group_color: libgfx_rust::Color,
+) -> Option<SharedDisplayList> {
     let chunks: Vec<Chunk> = chunks_of(&display_list.bytes, &display_list.command_runs, &display_list.chunks)
         .map(|(chunk, records, runs)| {
             let chunk_start = chunk.byte_end - records.len() as u32;
@@ -185,21 +209,79 @@ pub(crate) fn rasterize(
         window: None,
     };
     let chunks_in_paint_order = chunks.iter().map(|chunk| chunk.id).collect();
-    let Some(display_list) = poster.share_display_list(chunks_in_paint_order, &chunks, properties, None) else {
+    let shared = poster.share_display_list(chunks_in_paint_order, &chunks, properties, None);
+    if shared.is_none() {
         ak::warnln!(
-            "WebContent: Could not place a {} byte display list to rasterize in shared memory",
+            "WebContent: Could not place a {} byte display list for the compositor in shared memory",
             display_list.bytes.len()
         );
+    }
+    shared
+}
+
+/// Has the compositor draw the recording the document of `host` took in last into a PDF document of the pages, 10
+/// floats each as the `stage_pdf_rendering` message describes them, under `token`, and hands `receive` the bytes of the
+/// document.
+///
+/// # Safety
+///
+/// As for `render_state_rasterize_last_recording`. `pages` must point to `page_float_count` floats and `title` to
+/// `title_length` bytes of UTF-8, and `receive` takes `context` and bytes that it may read only during the call.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn render_state_render_last_recording_to_pdf(
+    connection: FfiConnection,
+    poster: FfiThreadSafeMessagePoster,
+    token: u64,
+    host: &DocumentHost,
+    read: &crate::render_state::BegunRead,
+    pages: *const f32,
+    page_float_count: usize,
+    device_pixels_per_css_pixel: f32,
+    title: *const u8,
+    title_length: usize,
+    context: *mut c_void,
+    receive: unsafe extern "C" fn(*mut c_void, *const u8, usize),
+) -> RasterizationOutcome {
+    // SAFETY: Guaranteed by the caller.
+    let (connection, poster) = unsafe { (CppConnection::adopt(connection), CompositorPoster::adopt(poster)) };
+    // SAFETY: Guaranteed by the caller.
+    let (pages, title) = unsafe {
+        (
+            ak::slice_from_raw_parts(pages, page_float_count),
+            std::str::from_utf8(ak::slice_from_raw_parts(title, title_length)).unwrap_or_default(),
+        )
+    };
+    let recording =
+        crate::painting::ffi::read_arena(host, read, (), |arena, ()| arena.paint_state().last_recording.clone());
+    let Some((recording, tree)) = recording.and_then(|recording| {
+        let tree = recording.visual_context_tree.clone()?;
+        Some((recording, tree))
+    }) else {
         return RasterizationOutcome::NotRasterized;
     };
-    match connection.send_sync(RasterizeDisplayList {
+
+    let display_list =
+        display_list_holding_vector_image_records(&recording.display_list, &recording.resources.vector_images);
+    let resources = recording.resources.with_vector_image_resources();
+    let fonts: Vec<FontHandle> = resources.fonts.values().cloned().collect();
+    let image_frames: Vec<ImageFrameHandle> = resources.image_frames.values().cloned().collect();
+    if !poster.stage_pdf_rendering(token, &fonts, &image_frames, pages, device_pixels_per_css_pixel, title) {
+        return RasterizationOutcome::NotRasterized;
+    }
+    let Some(display_list) = share_whole_display_list(&poster, &display_list, &tree, recording.root_group_color) else {
+        return RasterizationOutcome::NotRasterized;
+    };
+    match connection.send_sync(RenderDisplayListToPdf {
         token,
         display_list,
         visual_context_tree: tree,
-        scroll_offsets,
-        inside_context,
     }) {
-        Some(response) if response.success => RasterizationOutcome::Rasterized,
+        Some(response) if response.success => {
+            // SAFETY: Guaranteed by the caller.
+            unsafe { receive(context, response.pdf.as_ptr(), response.pdf.len()) };
+            RasterizationOutcome::Rasterized
+        }
         Some(_) => RasterizationOutcome::NotRasterized,
         None => RasterizationOutcome::CompositorLost,
     }

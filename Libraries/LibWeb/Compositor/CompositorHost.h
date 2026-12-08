@@ -158,6 +158,9 @@ public:
     // Has the compositor draw the recording the document of the host took in last into the target, a bitmap as
     // rasterize_image() takes, the size of the document's viewport. Returns false if nothing was drawn.
     bool rasterize_last_recording(Layout::RustFFI::DocumentHost const&, Layout::BegunRead const&, NonnullRefPtr<Gfx::Bitmap> target) const;
+    // The bytes of a PDF document of the pages that the compositor draws the last recording into, which are 10
+    // floats each, as the stage_pdf_rendering message describes them.
+    Optional<ByteBuffer> render_last_recording_to_pdf(Layout::RustFFI::DocumentHost const&, Layout::BegunRead const&, ReadonlySpan<float> pages, float device_pixels_per_css_pixel, StringView title) const;
     bool rasterize_element(Layout::RustFFI::DocumentHost const&, Layout::BegunRead const&, Compositing::RustFFI::NodeSlotId viewport, Layout::RustFFI::FfiRecordingInputs const&, Compositing::RustFFI::NodeSlotId element, Layout::RustFFI::FfiRecordingPublishCallbacks const&, Optional<CSSPixelSize> maximum_size, Optional<CSSPixelPoint> point_in_viewport, Layout::RustFFI::FfiElementRasterTarget const&, CSSPixelSize& size, CSSPixelPoint& point_in_raster) const;
 
     void destroy_context(Web::CompositorContextId);

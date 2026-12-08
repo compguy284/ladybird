@@ -453,6 +453,23 @@ bool CompositorConnection::rasterize_last_recording(Layout::RustFFI::DocumentHos
     return did_rasterize(Layout::RustFFI::render_state_rasterize_last_recording(to_ffi_with_one_reference(), m_poster->to_ffi_with_one_reference(), token, &document_host, &read, target.ptr()));
 }
 
+Optional<ByteBuffer> CompositorConnection::render_last_recording_to_pdf(Layout::RustFFI::DocumentHost const& document_host, Layout::BegunRead const& read, ReadonlySpan<float> pages, float device_pixels_per_css_pixel, StringView title)
+{
+    if (!can_send_message_to_compositor())
+        return {};
+
+    ByteBuffer pdf;
+    auto receive = [](void* context, u8 const* data, size_t size) {
+        static_cast<ByteBuffer*>(context)->append(data, size);
+    };
+    auto token = m_next_rasterization_token++;
+    auto outcome = Layout::RustFFI::render_state_render_last_recording_to_pdf(to_ffi_with_one_reference(), m_poster->to_ffi_with_one_reference(), token, &document_host, &read,
+        pages.data(), pages.size(), device_pixels_per_css_pixel, reinterpret_cast<u8 const*>(title.characters_without_null_termination()), title.length(), &pdf, receive);
+    if (!did_rasterize(outcome))
+        return {};
+    return pdf;
+}
+
 bool CompositorConnection::rasterize_element(Layout::RustFFI::DocumentHost const& document_host, Layout::BegunRead const& read, Compositing::RustFFI::NodeSlotId viewport, Layout::RustFFI::FfiRecordingInputs const& inputs, Compositing::RustFFI::NodeSlotId element, Layout::RustFFI::FfiRecordingPublishCallbacks const& publish, Optional<CSSPixelSize> maximum_size, Optional<CSSPixelPoint> point_in_viewport, Layout::RustFFI::FfiElementRasterTarget const& target, CSSPixelSize& size, CSSPixelPoint& point_in_raster)
 {
     if (!can_send_message_to_compositor())
@@ -896,6 +913,7 @@ extern "C" WEB_API bool web_compositor_connection_register_image_frames(Web::Com
 extern "C" WEB_API bool web_compositor_post_screenshot_request(void* poster, void* request);
 extern "C" WEB_API void web_screenshot_request_destroy(void* request);
 extern "C" WEB_API bool web_compositor_stage_rasterization(void* poster, u64 token, void const* const* fonts, size_t font_count, void const* const* image_frames, size_t image_frame_count, void const* target_bitmap);
+extern "C" WEB_API bool web_compositor_stage_pdf_rendering(void* poster, u64 token, void const* const* fonts, size_t font_count, void const* const* image_frames, size_t image_frame_count, float const* pages, size_t page_float_count, float device_pixels_per_css_pixel, u8 const* title, size_t title_length);
 
 extern "C" WEB_API bool web_compositor_post_fonts_and_image_frames(void* poster, u64 context_id, void const* const* fonts, size_t font_count, void const* const* image_frames, size_t image_frame_count)
 {
@@ -979,6 +997,26 @@ extern "C" WEB_API bool web_compositor_post_screenshot_request(void* poster, voi
 extern "C" WEB_API void web_screenshot_request_destroy(void* request)
 {
     delete static_cast<Web::Compositor::ScreenshotRequestForPaintThread*>(request);
+}
+
+extern "C" WEB_API bool web_compositor_stage_pdf_rendering(void* poster, u64 token, void const* const* fonts, size_t font_count, void const* const* image_frames, size_t image_frame_count, float const* pages, size_t page_float_count, float device_pixels_per_css_pixel, u8 const* title, size_t title_length)
+{
+    auto& message_poster = *static_cast<IPC::ThreadSafeMessagePoster*>(poster);
+    ReadonlySpan<Gfx::Font const*> staged_fonts { reinterpret_cast<Gfx::Font const* const*>(fonts), font_count };
+    if (!Web::Compositor::register_typefaces_of_fonts_with_compositor(message_poster, staged_fonts))
+        return false;
+    ReadonlySpan<Gfx::DecodedImageFrame const*> staged_image_frames { reinterpret_cast<Gfx::DecodedImageFrame const* const*>(image_frames), image_frame_count };
+    if (!Web::Compositor::register_image_frames_with_compositor(message_poster, staged_image_frames))
+        return false;
+    Vector<Compositing::ImageFrameResourceId> staged_image_frame_ids;
+    staged_image_frame_ids.ensure_capacity(staged_image_frames.size());
+    for (auto const* image_frame : staged_image_frames)
+        staged_image_frame_ids.unchecked_append(Compositing::ImageFrameResourceId { image_frame->id() });
+    Vector<float> staged_pages;
+    staged_pages.append(pages, page_float_count);
+    auto staged_title = String::from_utf8_with_replacement_character({ reinterpret_cast<char const*>(title), title_length });
+    auto encoded_message = MUST(Messages::CompositorWebContentServer::StagePdfRendering::static_encode(token, Web::Compositor::descriptions_of_fonts(staged_fonts), staged_image_frame_ids, staged_pages, device_pixels_per_css_pixel, staged_title));
+    return message_poster.try_post(encoded_message);
 }
 
 extern "C" WEB_API bool web_compositor_stage_rasterization(void* poster, u64 token, void const* const* fonts, size_t font_count, void const* const* image_frames, size_t image_frame_count, void const* target_bitmap)

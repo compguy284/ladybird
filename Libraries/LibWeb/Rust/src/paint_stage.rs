@@ -52,6 +52,19 @@ unsafe extern "C" {
         image_frame_count: usize,
         target_bitmap: *const c_void,
     ) -> bool;
+    fn web_compositor_stage_pdf_rendering(
+        poster: *mut c_void,
+        token: u64,
+        fonts: *const *const c_void,
+        font_count: usize,
+        image_frames: *const *const c_void,
+        image_frame_count: usize,
+        pages: *const f32,
+        page_float_count: usize,
+        device_pixels_per_css_pixel: f32,
+        title: *const u8,
+        title_length: usize,
+    ) -> bool;
 }
 
 /// Shared memory C++ made for a message, which the caller writes and then releases: `Web::Compositor::FfiSharedBuffer`.
@@ -205,6 +218,39 @@ impl CompositorPoster {
                 image_frames.as_ptr(),
                 image_frames.len(),
                 target_bitmap,
+            )
+        }
+    }
+
+    /// Stages the fonts and image frames that a display list draws under `token`, for the compositor to draw it into a
+    /// PDF document of the pages, 10 floats each, as the `stage_pdf_rendering` message describes them.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn stage_pdf_rendering(
+        &self,
+        token: u64,
+        fonts: &[FontHandle],
+        image_frames: &[ImageFrameHandle],
+        pages: &[f32],
+        device_pixels_per_css_pixel: f32,
+        title: &str,
+    ) -> bool {
+        let fonts: Vec<*const c_void> = fonts.iter().map(FontHandle::as_raw).collect();
+        let image_frames: Vec<*const c_void> = image_frames.iter().map(ImageFrameHandle::as_raw).collect();
+        // SAFETY: This holds a reference to the poster, and the handles keep the fonts and frames live for the call,
+        // in which C++ takes references of its own and copies the pages and the title.
+        unsafe {
+            web_compositor_stage_pdf_rendering(
+                self.0.as_cpp_poster(),
+                token,
+                fonts.as_ptr(),
+                fonts.len(),
+                image_frames.as_ptr(),
+                image_frames.len(),
+                pages.as_ptr(),
+                pages.len(),
+                device_pixels_per_css_pixel,
+                title.as_ptr(),
+                title.len(),
             )
         }
     }
@@ -463,6 +509,24 @@ mod ffi_test_stubs {
         _: *const *const c_void,
         _: usize,
         _: *const c_void,
+    ) -> bool {
+        true
+    }
+
+    #[unsafe(no_mangle)]
+    #[allow(clippy::too_many_arguments)]
+    extern "C" fn web_compositor_stage_pdf_rendering(
+        _: *mut c_void,
+        _: u64,
+        _: *const *const c_void,
+        _: usize,
+        _: *const *const c_void,
+        _: usize,
+        _: *const f32,
+        _: usize,
+        _: f32,
+        _: *const u8,
+        _: usize,
     ) -> bool {
         true
     }

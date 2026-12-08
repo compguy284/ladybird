@@ -69,6 +69,18 @@ public:
     // it is rasterized into. Answers false for a token in use, for more rasterizations than a client can have
     // in flight, or for resources that a rasterization does not stage.
     bool stage_rasterization(ConnectionFromWebContent&, u64 token, ReadonlySpan<Compositing::DisplayListFontDescription>, ReadonlySpan<Compositing::ImageFrameResourceId>, Compositing::RegisteredTypefaces const&, Gfx::ShareableBitmap target_bitmap);
+
+    // A page of a PDF document that a display list is drawn into, in the CSS pixels of the document it prints.
+    struct PdfPage {
+        // The size of the page box.
+        Gfx::FloatSize page_size;
+        // Where the page area lies in the page box, which shows the part of the document that `document_rect` covers.
+        Gfx::FloatRect page_area;
+        Gfx::FloatRect document_rect;
+    };
+    // As stage_rasterization(), for a display list drawn into a PDF document of the pages, whose commands are in device
+    // pixels of the ratio given.
+    bool stage_pdf_rendering(ConnectionFromWebContent&, u64 token, ReadonlySpan<Compositing::DisplayListFontDescription>, ReadonlySpan<Compositing::ImageFrameResourceId>, Compositing::RegisteredTypefaces const&, Vector<PdfPage>, float device_pixels_per_css_pixel, String const& title);
     void add_video_sink(ConnectionFromWebContent&, Media::VideoSinkHandle);
     // For a presentation channel that arrives after the sinks did, or that replaces the one their edges were on.
     void create_video_edges(ConnectionFromWebContent&);
@@ -162,6 +174,10 @@ private:
     bool staged_rasterization_has_resources(WebContentClientId, u64 token, ReadonlySpan<u64> font_ids, ReadonlySpan<u64> image_frame_ids);
     bool begin_staged_rasterization(WebContentClientId, u64 token, Compositing::RustFFI::FfiRasterPainter&);
     void finish_staged_rasterization(WebContentClientId, u64 token);
+    StagedRasterization* add_staged_rasterization(ConnectionFromWebContent&, u64 token, ReadonlySpan<Compositing::DisplayListFontDescription>, ReadonlySpan<Compositing::ImageFrameResourceId>, Compositing::RegisteredTypefaces const&);
+    bool begin_staged_pdf_page(WebContentClientId, u64 token, u64 page_index, Compositing::RustFFI::FfiRasterPainter&);
+    void end_staged_pdf_page(WebContentClientId, u64 token);
+    bool finish_staged_pdf(WebContentClientId, u64 token, void* context, void (*receive)(void*, u8 const*, size_t));
     CanvasHost& canvas_host_of(WebContentClientId);
     void begin_canvas_2d_painting(WebContentClientId, Compositing::CanvasId, RustFFI::FfiCanvas2DPainter&);
     bool end_canvas_2d_painting_reporting_whether_video_frames_were_sampled_on_gpu();
@@ -198,7 +214,7 @@ private:
     public:
         AK_ALLOC_WITH_KMALLOC;
 
-        StagedRasterization() = default;
+        StagedRasterization();
 
         DrawnFonts fonts;
         DrawnImageFrames image_frames;
@@ -208,6 +224,10 @@ private:
         RefPtr<Gfx::PaintingSurface> target_surface;
         // Rasters on the CPU, so the pixels match a raster of the same list in any other process.
         OwnPtr<DisplayListPlayerSkia> player;
+        // A display list drawn into a PDF document rather than a bitmap.
+        struct StagedPdf;
+        OwnPtr<StagedPdf> pdf;
+        ~StagedRasterization();
     };
     HashMap<WebContentClientId, HashMap<u64, NonnullOwnPtr<StagedRasterization>>> m_staged_rasterizations;
 

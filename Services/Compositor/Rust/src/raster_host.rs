@@ -348,6 +348,20 @@ pub struct FfiRasterHost {
     pub begin_staged_rasterization: unsafe extern "C" fn(*mut c_void, u64, u64, *mut FfiRasterPainter) -> bool,
     /// Ends the painting that began, flushes it into the target, and drops what was staged.
     pub finish_staged_rasterization: unsafe extern "C" fn(*mut c_void, u64, u64),
+    /// Arguments: the client, the token it staged a PDF under, and the index of the page, which comes after the last
+    /// one drawn. Writes the painter that paints the page, until `end_staged_pdf_page`. Answers false past the last
+    /// page, or for a token that stages no PDF.
+    pub begin_staged_pdf_page: unsafe extern "C" fn(*mut c_void, u64, u64, u64, *mut FfiRasterPainter) -> bool,
+    pub end_staged_pdf_page: unsafe extern "C" fn(*mut c_void, u64, u64),
+    /// Arguments: the client, the token, and a receiver of the bytes of the document, which the host closes once all
+    /// of its pages are drawn. Drops what was staged, and answers whether the document was finished.
+    pub finish_staged_pdf: unsafe extern "C" fn(
+        *mut c_void,
+        u64,
+        u64,
+        *mut c_void,
+        unsafe extern "C" fn(*mut c_void, *const u8, usize),
+    ) -> bool,
 
     /// Reserves canvas IDs that name nothing else, as many as asked for, and answers the first of them.
     pub reserve_canvas_ids: unsafe extern "C" fn(*mut c_void, u64) -> u64,
@@ -999,6 +1013,44 @@ impl RasterHost {
         // SAFETY: The host outlives this.
         unsafe { (self.0.finish_staged_rasterization)(self.host(), client, token) };
         began
+    }
+
+    /// Paints a page of a staged PDF through a painter, which `paint` drives. Answers false, without painting, past
+    /// the last page.
+    pub fn render_staged_pdf_page(
+        &self,
+        client: u64,
+        token: u64,
+        page_index: u64,
+        paint: impl FnOnce(&mut FfiRasterPainter),
+    ) -> bool {
+        let mut painter = std::mem::MaybeUninit::<FfiRasterPainter>::uninit();
+        // SAFETY: The host outlives this, and writes the painter where it answers true.
+        let began =
+            unsafe { (self.0.begin_staged_pdf_page)(self.host(), client, token, page_index, painter.as_mut_ptr()) };
+        if !began {
+            return false;
+        }
+        // SAFETY: The host wrote the painter.
+        paint(unsafe { painter.assume_init_mut() });
+        // SAFETY: The host outlives this.
+        unsafe { (self.0.end_staged_pdf_page)(self.host(), client, token) };
+        true
+    }
+
+    /// The bytes of a staged PDF whose pages were all drawn, if it was. Drops what was staged.
+    pub fn finish_staged_pdf(&self, client: u64, token: u64) -> Option<Vec<u8>> {
+        unsafe extern "C" fn receive(context: *mut c_void, data: *const u8, size: usize) {
+            // SAFETY: The context is the vector below, and the host lends the bytes for the call.
+            unsafe {
+                (*context.cast::<Vec<u8>>()).extend_from_slice(std::slice::from_raw_parts(data, size));
+            }
+        }
+        let mut bytes = Vec::new();
+        // SAFETY: The host outlives this, and calls the receiver only during the call.
+        let finished =
+            unsafe { (self.0.finish_staged_pdf)(self.host(), client, token, (&raw mut bytes).cast(), receive) };
+        finished.then_some(bytes)
     }
 
     pub fn reserve_canvas_ids(&self, count: u64) -> u64 {

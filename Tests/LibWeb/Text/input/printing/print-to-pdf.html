@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<style>
+    body { margin: 0; font: 20px sans-serif; }
+    #content { height: 2500px; }
+</style>
+<div id="content">Printed text</div>
+<script src="../include.js"></script>
+<script>
+test(() => {
+    const style = document.createElement("style");
+    document.head.appendChild(style);
+
+    const report = (label, css) => {
+        style.textContent = css;
+        const pdf = internals.printToPDF();
+        const pageCount = (pdf.match(/\/Type \/Page\n/g) || []).length;
+        const mediaBoxes = [...new Set(pdf.match(/\/MediaBox \[[^\]]*\]/g) || [])];
+        println(`${label}:`);
+        println(`  starts with ${JSON.stringify(pdf.slice(0, 8))}, ends with ${JSON.stringify(pdf.trimEnd().slice(-5))}`);
+        println(`  ${pageCount} pages, ${mediaBoxes.join(", ")}`);
+        println(`  body on screen is ${document.body.getBoundingClientRect().width}px wide`);
+    };
+
+    report("default pages", "");
+    report("A4 landscape", "@page { size: A4 landscape }");
+    report("a larger first page", "@page :first { size: 1000px 3000px; margin: 0 }");
+    report("one page", "#content { height: auto }");
+
+    style.remove();
+});
+</script>

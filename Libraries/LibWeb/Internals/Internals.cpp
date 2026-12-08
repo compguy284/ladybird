@@ -4075,6 +4075,19 @@ Utf16String Internals::print_layout()
     return Utf16String::from_utf8_without_validation(builder.string_view());
 }
 
+Utf16String Internals::print_to_pdf()
+{
+    PrintLayout layout { page(), CSS::default_page_geometry() };
+    auto pdf = layout.render_to_pdf("Printed by internals"sv);
+    if (!pdf.has_value())
+        return {};
+    Vector<char16_t> code_units;
+    code_units.ensure_capacity(pdf->size());
+    for (auto byte : pdf->bytes())
+        code_units.unchecked_append(byte);
+    return Utf16String::from_utf16({ code_units.data(), code_units.size() });
+}
+
 void Internals::set_page_focus(bool has_focus)
 {
     // Publish before dispatching events so a handler's later focus change supersedes this one.

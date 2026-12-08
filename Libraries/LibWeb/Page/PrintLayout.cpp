@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/LocalNavigable.h>
@@ -11,6 +12,7 @@
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Page/PrintLayout.h>
 #include <LibWeb/Painting/BoxViews.h>
+#include <LibWeb/Painting/PaintFacts.h>
 
 namespace Web {
 
@@ -68,6 +70,43 @@ PrintLayout::PrintLayout(Page& page, CSS::PageGeometry const& user_agent_geometr
         if (y >= content_height)
             break;
     }
+}
+
+Optional<ByteBuffer> PrintLayout::render_to_pdf(StringView title)
+{
+    auto document = m_navigable->active_document();
+    if (!document || m_pages.is_empty() || !m_page.has_compositor_host())
+        return {};
+
+    Layout::ForcedReadScope read { *document };
+    document->update_layout(DOM::UpdateLayoutReason::Printing);
+    if (!document->has_committed_viewport_box())
+        return {};
+    document->update_highlight_states_if_needed(read);
+    Painting::publish_image_map_area_facts_if_needed(read, *document);
+    m_page.prepare_canvas_contexts_for_compositing();
+
+    // The whole document is recorded once, apart from the frames the page presents, and each page draws its part.
+    // NB: The recording is not cached, as it is of the layout for print media, which the page leaves.
+    HTML::PaintConfig paint_config { .records_whole_document = true };
+    if (!document->record_display_list(read, paint_config, Painting::PaintCommandCacheMode::ReadOnly))
+        return {};
+
+    Vector<float> pages;
+    pages.ensure_capacity(m_pages.size() * 10);
+    for (auto const& printed_page : m_pages) {
+        auto const& geometry = printed_page.geometry;
+        auto page_area = geometry.page_area();
+        auto const& document_rect = printed_page.document_rect;
+        for (auto value : { geometry.page_size.width(), geometry.page_size.height(),
+                 page_area.x(), page_area.y(), page_area.width(), page_area.height(),
+                 document_rect.x(), document_rect.y(), document_rect.width(), document_rect.height() })
+            pages.unchecked_append(value.to_float());
+    }
+
+    auto const* host = document->layout_node_arena().host();
+    auto device_pixels_per_css_pixel = static_cast<float>(m_page.client().device_pixels_per_css_pixel());
+    return m_page.compositor_host().render_last_recording_to_pdf(*host, read, pages, device_pixels_per_css_pixel, title);
 }
 
 PrintLayout::~PrintLayout()

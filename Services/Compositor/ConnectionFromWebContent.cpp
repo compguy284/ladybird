@@ -281,6 +281,27 @@ void ConnectionFromWebContent::stage_rasterization(u64 token, Vector<Compositing
         did_misbehave("WebContent staged a rasterization under a token in use, or with a typeface or an image frame it has not registered");
 }
 
+void ConnectionFromWebContent::stage_pdf_rendering(u64 token, Vector<Compositing::DisplayListFontDescription> fonts, Vector<Compositing::ImageFrameResourceId> image_frame_ids, Vector<float> pages, float device_pixels_per_css_pixel, String title)
+{
+    static constexpr size_t floats_per_page = 10;
+    if (pages.size() % floats_per_page != 0) {
+        did_misbehave("WebContent staged PDF pages that are not 10 floats each");
+        return;
+    }
+    Vector<CompositorState::PdfPage> pdf_pages;
+    pdf_pages.ensure_capacity(pages.size() / floats_per_page);
+    for (size_t offset = 0; offset < pages.size(); offset += floats_per_page) {
+        auto const* page = pages.data() + offset;
+        pdf_pages.unchecked_append({
+            .page_size = { page[0], page[1] },
+            .page_area = { page[2], page[3], page[4], page[5] },
+            .document_rect = { page[6], page[7], page[8], page[9] },
+        });
+    }
+    if (!m_compositor_state->stage_pdf_rendering(*this, token, fonts, image_frame_ids, m_registered_typefaces, move(pdf_pages), device_pixels_per_css_pixel, title))
+        did_misbehave("WebContent staged a PDF under a token in use, with pages that cannot be drawn, or with a typeface or an image frame it has not registered");
+}
+
 Messages::CompositorWebContentServer::AllocatePlaceholderCanvasResponse ConnectionFromWebContent::allocate_placeholder_canvas()
 {
     auto allocation = m_compositor_state->allocate_placeholder_canvas(*this);

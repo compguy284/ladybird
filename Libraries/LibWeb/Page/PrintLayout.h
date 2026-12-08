@@ -6,7 +6,9 @@
 
 #pragma once
 
+#include <AK/ByteBuffer.h>
 #include <AK/Noncopyable.h>
+#include <AK/Optional.h>
 #include <AK/Vector.h>
 #include <LibGC/Root.h>
 #include <LibWeb/CSS/MediaType.h>
@@ -36,6 +38,9 @@ public:
     ~PrintLayout();
 
     Vector<PrintedPage> const& pages() const { return m_pages; }
+
+    // The bytes of a PDF document of the pages, which the compositor draws, or none if it could not.
+    Optional<ByteBuffer> render_to_pdf(StringView title);
     // The size of the initial containing block the document is laid out in for printing.
     CSSPixelSize layout_viewport_size() const { return m_layout_viewport_size; }
 

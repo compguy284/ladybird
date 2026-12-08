@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/printing-leaves-the-page-intact-ref.html">
+<style>
+    body { margin: 0; }
+    .box { width: 50%; height: 100px; background: green; }
+    @media print { .box { width: 100%; background: red; } }
+</style>
+<div class="box"></div>
+<div class="box"></div>
+<script>
+    // Printing lays the page out for print media at the size of a page, and records it, which the page must not show.
+    internals.printToPDF();
+</script>

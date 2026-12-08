@@ -81,6 +81,13 @@ endpoint CompositorWebContentServer
     stage_rasterization(u64 token, Vector<Compositing::DisplayListFontDescription> fonts, Vector<Compositing::ImageFrameResourceId> image_frame_ids, Gfx::ShareableBitmap target_bitmap) =|
     [RustReceiver, RustSender] rasterize_display_list(u64 token, Compositing::DisplayList display_list, Compositing::VisualContextTree visual_context_tree, Vector<Gfx::FloatPoint> scroll_offsets, Optional<Compositing::RasterInsideContext> inside_context) => (bool success)
 
+    // As above, for a display list drawn into a PDF document, one page after another, which comes back whole. Each
+    // page is 10 floats in CSS pixels: the width and height of its page box, the x, y, width and height of its page
+    // area in the page box, and the x, y, width and height of the part of the document that the page area shows. The
+    // commands of the display list are in device pixels of the ratio given.
+    stage_pdf_rendering(u64 token, Vector<Compositing::DisplayListFontDescription> fonts, Vector<Compositing::ImageFrameResourceId> image_frame_ids, Vector<float> pages, float device_pixels_per_css_pixel, String title) =|
+    [RustReceiver, RustSender] render_display_list_to_pdf(u64 token, Compositing::DisplayList display_list, Compositing::VisualContextTree visual_context_tree) => (bool success, ByteBuffer pdf)
+
     // Only Rust sends and receives the messages of WebGL contexts. The commands of a context name the images that they
     // upload by their position among the image sources sent with them.
     [RustReceiver, RustSender] create_webgl_context(Compositing::WebGL::WebGLVersion webgl_version, Gfx::IntSize size, bool alpha, bool premultiplied_alpha, bool depth, bool stencil, bool antialias) => (bool success, Compositing::CanvasId canvas_id, Vector<String> supported_extensions)

@@ -599,7 +599,7 @@ void DisplayListPlayerSkia::play_command(DrawScaledDecodedImageFrame const& comm
         auto gain_map_rect = src_rect.scaled(static_cast<float>(gain_map_image->width()) / image->width(), static_cast<float>(gain_map_image->height()) / image->height());
         return SkGainmapShader::Make(image, to_skia_rect(src_rect), sampling, gain_map_image, to_skia_rect(gain_map_rect),
             SkSamplingOptions(SkFilterMode::kLinear), Gfx::to_skia_gain_map_info(gain_map->metadata), dst_rect,
-            m_gain_map_headroom, surface().sk_surface().imageInfo().refColorSpace());
+            m_gain_map_headroom, surface().canvas().imageInfo().refColorSpace());
     }();
 
     SkPaint paint;

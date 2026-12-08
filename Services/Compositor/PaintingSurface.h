@@ -68,6 +68,9 @@ public:
     // Fails when neither a GPU surface nor a bitmap of the size can be allocated.
     static ErrorOr<NonnullRefPtr<PaintingSurface>> try_create_with_size(IntSize size, BitmapFormat color_type, AlphaType alpha_type, RefPtr<SkiaBackendContext> = {}, ColorSpace const& = {}, TextAntialiasing = TextAntialiasing::Grayscale, PixelRange = PixelRange::Standard);
     static NonnullRefPtr<PaintingSurface> wrap_bitmap(Bitmap&, TextAntialiasing = TextAntialiasing::Grayscale);
+    // A surface that draws through a canvas another drawing owns, such as a page of a PDF document, and has no pixels
+    // of its own to read, write or snapshot. The canvas has to outlive it.
+    static NonnullRefPtr<PaintingSurface> wrap_canvas(SkCanvas&, IntSize);
 
 #ifdef AK_OS_MACOS
     static ErrorOr<NonnullRefPtr<PaintingSurface>> create_from_shared_image_buffer(SharedImageBuffer&, NonnullRefPtr<SkiaBackendContext>, Origin = Origin::TopLeft);

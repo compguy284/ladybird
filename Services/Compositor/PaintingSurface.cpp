@@ -52,6 +52,8 @@ struct PaintingSurface::Impl {
     // that it was made from.
     sk_sp<SkImage> premultiplied_snapshot {};
     u32 premultiplied_snapshot_source_id { 0 };
+    // The canvas of a surface that wraps one, without an SkSurface.
+    SkCanvas* wrapped_canvas { nullptr };
 };
 
 static sk_sp<SkImage> image_with_colors_multiplied_by_alpha(SkImage& image, SkiaBackendContext* context)
@@ -268,6 +270,13 @@ ErrorOr<NonnullRefPtr<PaintingSurface>> PaintingSurface::try_create_with_size(In
     return adopt_impl(size, make<Impl>(context, surface, bitmap));
 }
 
+NonnullRefPtr<PaintingSurface> PaintingSurface::wrap_canvas(SkCanvas& canvas, IntSize size)
+{
+    auto impl = make<Impl>(RefPtr<SkiaBackendContext> {}, sk_sp<SkSurface> {}, RefPtr<Bitmap> {});
+    impl->wrapped_canvas = &canvas;
+    return adopt_impl(size, move(impl));
+}
+
 NonnullRefPtr<PaintingSurface> PaintingSurface::wrap_bitmap(Bitmap& bitmap, TextAntialiasing text_antialiasing)
 {
     auto color_type = to_skia_color_type(bitmap.format());
@@ -420,17 +429,21 @@ IntRect PaintingSurface::rect() const
 
 SkCanvas& PaintingSurface::canvas() const
 {
+    if (impl().wrapped_canvas)
+        return *impl().wrapped_canvas;
     return *impl().surface->getCanvas();
 }
 
 SkSurface& PaintingSurface::sk_surface() const
 {
+    VERIFY(impl().surface);
     return *impl().surface;
 }
 
 void PaintingSurface::notify_content_will_change()
 {
-    impl().surface->notifyContentWillChange(SkSurface::kDiscard_ContentChangeMode);
+    if (impl().surface)
+        impl().surface->notifyContentWillChange(SkSurface::kDiscard_ContentChangeMode);
 }
 
 template<>
