@@ -140,16 +140,84 @@ pub(crate) fn ceil_divide(value: CssPixels, divisor: usize) -> CssPixels {
     CssPixels::from_raw(((value.raw_value() as i64 + divisor - 1).div_euclid(divisor)) as i32)
 }
 
-pub(crate) fn is_forced_column_break(value: u8) -> bool {
-    value == break_between::COLUMN
+/// A document has no more pages than this, however tall it is.
+pub(crate) const MAXIMUM_PAGE_COUNT: usize = 10_000;
+
+/// The block sizes of the page areas of a document laid out for printing. A page's size depends only on whether it is
+/// the first page and on which side of the spread it is.
+/// https://drafts.csswg.org/css-page-3/#page-selectors
+// FIXME: The first page of a document whose principal writing direction is right-to-left is a left page.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct PageBlockSizes {
+    pub(crate) first: CssPixels,
+    pub(crate) left: CssPixels,
+    pub(crate) right: CssPixels,
 }
 
-pub(crate) fn avoids_column_break_between(value: u8) -> bool {
-    matches!(value, break_between::AVOID | break_between::AVOID_COLUMN)
+impl PageBlockSizes {
+    /// The block sizes of the pages left to a box whose content box starts `offset` below the top of the first page.
+    pub(crate) fn below(self, offset: CssPixels) -> Self {
+        Self {
+            first: (self.first - offset).max(CssPixels::default()),
+            ..self
+        }
+    }
+
+    pub(crate) fn of_page(&self, index: usize) -> CssPixels {
+        let block_size = if index == 0 {
+            self.first
+        } else if index % 2 == 1 {
+            self.left
+        } else {
+            self.right
+        };
+        // NB: A page without height would never reach the end of the document.
+        block_size.max(CssPixels::from_integer(1))
+    }
 }
 
-pub(crate) fn avoids_column_break_inside(value: u8) -> bool {
-    matches!(value, break_inside::AVOID | break_inside::AVOID_COLUMN)
+/// The kind of fragmentation context a fragmentainer is part of, which decides the breaks that apply in it.
+/// https://drafts.csswg.org/css-break-3/#fragmentation-model
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FragmentationKind {
+    /// The columns of a multi-column container.
+    Column,
+    /// The pages of a document laid out for printing.
+    Page,
+}
+
+impl FragmentationKind {
+    // https://drafts.csswg.org/css-break-3/#break-between
+    pub(crate) fn is_forced_break(self, value: u8) -> bool {
+        match self {
+            Self::Column => value == break_between::COLUMN,
+            // FIXME: Follow a left, right, recto or verso break with a blank page where the next page would otherwise
+            //        be on the other side of the spread.
+            Self::Page => matches!(
+                value,
+                break_between::PAGE
+                    | break_between::LEFT
+                    | break_between::RIGHT
+                    | break_between::RECTO
+                    | break_between::VERSO
+            ),
+        }
+    }
+
+    pub(crate) fn avoids_break_between(self, value: u8) -> bool {
+        match self {
+            Self::Column => matches!(value, break_between::AVOID | break_between::AVOID_COLUMN),
+            Self::Page => matches!(value, break_between::AVOID | break_between::AVOID_PAGE),
+        }
+    }
+
+    // https://drafts.csswg.org/css-break-3/#break-within
+    pub(crate) fn avoids_break_inside(self, value: u8) -> bool {
+        match self {
+            Self::Column => matches!(value, break_inside::AVOID | break_inside::AVOID_COLUMN),
+            Self::Page => matches!(value, break_inside::AVOID | break_inside::AVOID_PAGE),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -268,6 +336,7 @@ pub(crate) struct FragmentainerOutcome {
 /// The space a fragmentainer run lays out in: the fragmentainer's size, the break the run continues from, how it
 /// breaks, and the memos the columns of a multi-column box share.
 pub(crate) struct FragmentainerSpace {
+    pub(crate) kind: FragmentationKind,
     pub(crate) block_size: Option<CssPixels>,
     pub(crate) honors_forced_breaks: bool,
     pub(crate) incoming: Option<Rc<BlockBreakToken>>,

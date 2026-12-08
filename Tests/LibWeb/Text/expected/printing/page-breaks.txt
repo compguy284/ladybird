@@ -1,0 +1,38 @@
+lines move to the next page whole:
+  laid out at 400x300, body is 400px wide
+  page 1: 400x300, area 400x300 at 0,0, shows document y 0 to 300
+  page 2: 400x300, area 400x300 at 0,0, shows document y 300 to 600
+  lines: 1 1 1 1 1 1 1 1 1 1 1 1 1 1 2 2 2 2 2 2
+forced breaks before and after boxes:
+  laid out at 400x300, body is 400px wide
+  page 1: 400x300, area 400x300 at 0,0, shows document y 0 to 300
+  page 2: 400x300, area 400x300 at 0,0, shows document y 300 to 600
+  page 3: 400x300, area 400x300 at 0,0, shows document y 600 to 900
+  a: 1
+  b: 2
+  c: 2
+  d: 3
+  e: 3
+a box that avoids breaks inside it moves to the next page:
+  laid out at 400x300, body is 400px wide
+  page 1: 400x300, area 400x300 at 0,0, shows document y 0 to 300
+  page 2: 400x300, area 400x300 at 0,0, shows document y 300 to 600
+  page 3: 400x300, area 400x300 at 0,0, shows document y 600 to 900
+  avoids: 2
+  first-half: 2
+  second-half: 3
+a replaced element does not break:
+  laid out at 400x300, body is 400px wide
+  page 1: 400x300, area 400x300 at 0,0, shows document y 0 to 300
+  page 2: 400x300, area 400x300 at 0,0, shows document y 300 to 600
+  canvas: 2
+the default widows keep two lines together:
+  laid out at 400x300, body is 400px wide
+  page 1: 400x300, area 400x300 at 0,0, shows document y 0 to 300
+  page 2: 400x300, area 400x300 at 0,0, shows document y 300 to 600
+  two-widows: 1 1 1 1 1 1 1 1 1 1 1 1 1 2 2
+more widows move more lines:
+  laid out at 400x300, body is 400px wide
+  page 1: 400x300, area 400x300 at 0,0, shows document y 0 to 300
+  page 2: 400x300, area 400x300 at 0,0, shows document y 300 to 600
+  four-widows: 1 1 1 1 1 1 1 1 1 1 1 2 2 2 2

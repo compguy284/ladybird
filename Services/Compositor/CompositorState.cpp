@@ -1323,7 +1323,8 @@ bool CompositorState::begin_staged_pdf_page(WebContentClientId client, u64 token
     pdf.page_is_open = true;
     // The page area shows its part of the document, whose display list is in device pixels.
     canvas->scale(pdf_points_per_css_pixel, pdf_points_per_css_pixel);
-    canvas->clipRect(SkRect::MakeXYWH(page.page_area.x(), page.page_area.y(), page.page_area.width(), page.page_area.height()));
+    // NB: A page shows no more of the document than its part, even where that part is smaller than its page area.
+    canvas->clipRect(SkRect::MakeXYWH(page.page_area.x(), page.page_area.y(), min(page.page_area.width(), page.document_rect.width()), min(page.page_area.height(), page.document_rect.height())));
     canvas->translate(page.page_area.x() - page.document_rect.x(), page.page_area.y() - page.document_rect.y());
     canvas->scale(1 / pdf.device_pixels_per_css_pixel, 1 / pdf.device_pixels_per_css_pixel);
 

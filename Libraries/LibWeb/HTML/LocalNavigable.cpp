@@ -3125,17 +3125,24 @@ void LocalNavigable::set_viewport_size(CSSPixelSize size, InvalidateDisplayList 
     }
 }
 
-void LocalNavigable::set_viewport_size_for_printing(CSSPixelSize size)
+void LocalNavigable::set_viewport_size_for_printing(CSSPixelSize size, PageBlockSizes page_block_sizes)
 {
     VERIFY(!m_viewport_size_before_printing.has_value());
     m_viewport_size_before_printing = m_viewport_size;
+    m_page_block_sizes_for_printing = page_block_sizes;
     set_viewport_size_for_layout_only(size);
+    // NB: The document is laid out across pages now, even where the viewport kept its size.
+    if (auto document = active_document())
+        document->set_needs_layout_update(DOM::SetNeedsLayoutReason::Printing);
 }
 
 void LocalNavigable::restore_viewport_size_after_printing()
 {
     VERIFY(m_viewport_size_before_printing.has_value());
     set_viewport_size_for_layout_only(m_viewport_size_before_printing.release_value());
+    // NB: The document is no longer laid out across pages, even where the viewport kept its size.
+    if (auto document = active_document())
+        document->set_needs_layout_update(DOM::SetNeedsLayoutReason::Printing);
 }
 
 void LocalNavigable::set_viewport_size_for_layout_only(CSSPixelSize size)

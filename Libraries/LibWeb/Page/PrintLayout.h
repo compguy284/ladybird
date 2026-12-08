@@ -27,8 +27,8 @@ struct PrintedPage {
 
 // Lays the top-level document of a page out for print media and splits it into the pages it prints to, for as long as
 // it lives. The page goes back to the media type and the viewport size it had once it is destroyed.
-// FIXME: This cuts the document into slices as tall as each page area, through whatever lies on a cut. Fragment the
-//        document across the pages instead, as css-break-3 describes.
+// Layout fragments the document across pages as tall as the viewport it lays it out in, one below the other, so each
+// page shows the part of the document as tall as a page that starts where the one before it ends.
 class WEB_API PrintLayout {
     AK_MAKE_NONCOPYABLE(PrintLayout);
     AK_MAKE_NONMOVABLE(PrintLayout);

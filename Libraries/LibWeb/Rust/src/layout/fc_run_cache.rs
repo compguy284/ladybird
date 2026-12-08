@@ -416,6 +416,7 @@ fn sizing_directives_match_ignoring_unobserved(
         math_stretch_size_constraint,
         root_is_measured_for_its_content_block_size,
         table_ignores_specified_block_size,
+        paginates,
     } = *a;
     forced_content_block_size == b.forced_content_block_size
         && forced_min_border_box_block_size == b.forced_min_border_box_block_size
@@ -430,6 +431,7 @@ fn sizing_directives_match_ignoring_unobserved(
             == b.treat_block_axis_percentage_insets_as_auto_beyond_root
         && math_stretch_size_constraint == b.math_stretch_size_constraint
         && root_is_measured_for_its_content_block_size == b.root_is_measured_for_its_content_block_size
+        && paginates == b.paginates
 }
 
 /// What must still be true for a stored entry to be replayed: the slot
@@ -1146,7 +1148,9 @@ pub(super) fn can_describe_run(
 ) -> bool {
     let fc_type = key.fc_type;
     let input = &key.input;
+    // NB: A run laid out across pages takes their block sizes from its pass, which no request describes.
     if should_collect_devtools_layout_data
+        || input.sizing.paginates
         || (input.participation == ParticipationInParentFormattingContext::Root && !measurement_root_keeps_its_result)
         || fc_type == formatting_context::FormattingContextType::InternalReplaced
         // The direct normal-layout path for an empty atomic block only sizes and snapshots its root.

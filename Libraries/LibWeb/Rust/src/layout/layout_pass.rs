@@ -194,6 +194,7 @@ impl<'arena> LayoutPass<'arena> {
                 viewport_block_size: CssPixels::default(),
                 document_in_quirks_mode: false,
                 document_in_limited_quirks_mode: false,
+                pages: None,
             },
         )
     }
@@ -293,6 +294,23 @@ impl<'arena> LayoutPass<'arena> {
     /// a run whose result is discarded.
     pub(crate) fn fc_run_cache_store(&self) -> Option<&'arena super::fc_run_cache::FcRunCacheStore> {
         self.kept_memos().then(|| self.scratch.fc_run_cache_store())
+    }
+
+    /// The block sizes of the pages this pass lays the document out across, as it is for printing.
+    pub(crate) fn pages(&self) -> super::run_state::PagesOfPass {
+        *self
+            .scratch
+            .pages
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub(crate) fn set_pages(&self, pages: super::run_state::PagesOfPass) {
+        *self
+            .scratch
+            .pages
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = pages;
     }
 
     pub(crate) fn fragment_builder_scratch(&self) -> &'arena super::fragment_tree::FragmentBuilderScratch {

@@ -4907,7 +4907,9 @@ impl<'pass> BlockFormattingContext<'pass> {
         let suppresses_unforced_breaks_inside = fragments_inside
             && !suppresses_fragmentation_inside
             && self.break_mode.get() == BreakMode::AllBreaks
-            && fragmentation::avoids_column_break_inside(self.style(node).break_inside())
+            && self
+                .fragmentation_kind()
+                .avoids_break_inside(self.style(node).break_inside())
             && self.fragmentainer_has_content.get();
         let mut continuation_padding_top = CssPixels::default();
         if continuation.is_some() {
@@ -5131,6 +5133,7 @@ impl<'pass> BlockFormattingContext<'pass> {
                         is_table_formatting_context.then_some(placement.content_block_offset),
                     ),
                     outer_float_intrusion_before_list_item_children: inline_space_used_before_children_formatted,
+                    paginates: self.hands_pages_to(node, placement.content_block_offset),
                     ..RootSizingDirectives::default()
                 },
                 participation: ParticipationInParentFormattingContext::BlockLevel,
@@ -6989,6 +6992,11 @@ impl<'pass> BlockFormattingContext<'pass> {
         if fc_type == formatting_context::FormattingContextType::Table {
             return None;
         }
+        // NB: The document element of a document laid out across pages is handed the pages as it's placed, which the
+        //     run laid out ahead would lack.
+        if node_facts::has_flag(facts.data(), NodeFlag::IsDocumentElement) && self.run.pass.pages().document.is_some() {
+            return None;
+        }
         let constraints = child_input.containing_block_constraints;
         let cells = Cell::new(used_values::cells_before_sizing(&self.run.pass, child, constraints));
         let sized_child = ChildSizedHere::ahead_of_its_run(child, &cells);
@@ -7383,6 +7391,9 @@ impl<'pass> BlockFormattingContext<'pass> {
         summary
     }
 
+    // NB: Only a run inside a fragmentainer takes these steps, which stay out of the frame of the recursion that lays
+    //     out the block-level boxes of every run, as deep as the box tree.
+    #[inline(never)]
     fn fragmentation_step_before_child(
         &self,
         fragmentainer: &fragmentation::Fragmentainer<'_>,
@@ -7428,7 +7439,9 @@ impl<'pass> BlockFormattingContext<'pass> {
         }
         let forced = fragmentainer.honors_forced_breaks
             && (state.previous_in_flow_child_forces_break_after
-                || (fragmentation::is_forced_column_break(self.propagated_break_before(child))
+                || (self
+                    .fragmentation_kind()
+                    .is_forced_break(self.propagated_break_before(child))
                     && self.fragmentainer_has_content.get()));
         if forced {
             self.break_before_child(fragmentainer, state, block_container, child, true);
@@ -7444,6 +7457,7 @@ impl<'pass> BlockFormattingContext<'pass> {
         FragmentationStep::LayOut
     }
 
+    #[inline(never)]
     fn fragmentation_step_after_child(
         &self,
         fragmentainer: &fragmentation::Fragmentainer<'_>,
@@ -7470,7 +7484,9 @@ impl<'pass> BlockFormattingContext<'pass> {
                 if fragmentainer.exceeds(content_block_end) {
                     fragmentainer.note_space_shortage(content_block_end);
                     if state.fragmentainer_had_content_before_child
-                        && fragmentation::avoids_column_break_inside(self.style(child).break_inside())
+                        && self
+                            .fragmentation_kind()
+                            .avoids_break_inside(self.style(child).break_inside())
                         && fragmentainer.request_early_break_before(child)
                     {
                         return FragmentationStep::Stop;
@@ -7500,7 +7516,9 @@ impl<'pass> BlockFormattingContext<'pass> {
                 + outcome.content_offset.y
                 + outcome.content_block_size();
             let is_breakable = outcome.can_break_inside
-                && !fragmentation::avoids_column_break_inside(self.style(child).break_inside());
+                && !self
+                    .fragmentation_kind()
+                    .avoids_break_inside(self.style(child).break_inside());
             if !is_breakable {
                 fragmentainer.note_unbreakable_block_size(border_box_block_size);
             }
@@ -7532,7 +7550,7 @@ impl<'pass> BlockFormattingContext<'pass> {
             fragmentainer.note_pending_nested_lines_block_end(nested_lines_block_end);
         }
         let break_after = self.propagated_break_after(child);
-        if fragmentation::is_forced_column_break(break_after) {
+        if self.fragmentation_kind().is_forced_break(break_after) {
             state.previous_in_flow_child_forces_break_after = true;
         }
         if border_box_block_size > CssPixels::default() {
@@ -7541,7 +7559,7 @@ impl<'pass> BlockFormattingContext<'pass> {
                 state.last_child_allowing_break_before = Some(child);
             }
             state.previous_in_flow_child_avoids_break_after =
-                Some(fragmentation::avoids_column_break_between(break_after));
+                Some(self.fragmentation_kind().avoids_break_between(break_after));
         }
         FragmentationStep::LayOut
     }
@@ -7550,7 +7568,10 @@ impl<'pass> BlockFormattingContext<'pass> {
         state
             .previous_in_flow_child_avoids_break_after
             .is_some_and(|avoids_break_after| {
-                avoids_break_after || fragmentation::avoids_column_break_between(self.propagated_break_before(child))
+                avoids_break_after
+                    || self
+                        .fragmentation_kind()
+                        .avoids_break_between(self.propagated_break_before(child))
             })
     }
 
@@ -7603,7 +7624,7 @@ impl<'pass> BlockFormattingContext<'pass> {
             }
             let value = value_of(self.style(current));
             chain.push((current, value));
-            if fragmentation::is_forced_column_break(value) {
+            if self.fragmentation_kind().is_forced_break(value) {
                 break None;
             }
             let facts = self.facts(current);
@@ -7621,8 +7642,8 @@ impl<'pass> BlockFormattingContext<'pass> {
         for (node, own_value) in chain.into_iter().rev() {
             let value = match propagated_from_below {
                 Some(below)
-                    if !fragmentation::is_forced_column_break(own_value)
-                        && (fragmentation::is_forced_column_break(below) || own_value == break_between::AUTO) =>
+                    if !self.fragmentation_kind().is_forced_break(own_value)
+                        && (self.fragmentation_kind().is_forced_break(below) || own_value == break_between::AUTO) =>
                 {
                     below
                 }
@@ -7878,6 +7899,16 @@ impl<'pass> BlockFormattingContext<'pass> {
         Some(token)
     }
 
+    /// The kind of fragmentation context the run lays out in, which decides the breaks that apply.
+    fn fragmentation_kind(&self) -> fragmentation::FragmentationKind {
+        self.run
+            .fragmentainer
+            .as_ref()
+            .map_or(fragmentation::FragmentationKind::Column, |fragmentainer| {
+                fragmentainer.kind
+            })
+    }
+
     fn is_multicol_container(&self) -> bool {
         self.facts(self.run.box_).lays_out_in_columns()
     }
@@ -7977,6 +8008,7 @@ impl<'pass> BlockFormattingContext<'pass> {
                     },
                     incoming.take(),
                     column_index,
+                    fragmentation::FragmentationKind::Column,
                 );
                 if let (Some(fragments), Some(contents)) = (self.run.fragments, contents) {
                     fragments.adopt_fragmentainer_contents(contents, origin, root_line_count);
@@ -8079,6 +8111,75 @@ impl<'pass> BlockFormattingContext<'pass> {
             })));
         self.multicol_automatic_content_block_size.set(Some(row_block_offset));
         self.record_derived_baselines_of_root_box(baselines);
+    }
+
+    /// Lays out the contents of the document element across pages of the given block sizes, one below the other, as
+    /// the document is laid out for printing: each page holds the part of the document that starts where the page
+    /// before it ends and is as tall as the page.
+    // https://drafts.csswg.org/css-page-3/#page-model
+    // FIXME: Lay out each page at the inline size of its own page area, rather than at that of the viewport.
+    fn layout_pages(&self, input: LayoutInput, pages: fragmentation::PageBlockSizes) {
+        let page_inline_size = self.root_cells.content_inline_size;
+        let mut root_line_count = 0;
+        let mut root_line_data_of_pages = Vec::new();
+        let mut incoming = None;
+        let mut page_block_offset = CssPixels::default();
+        for page_index in 0..fragmentation::MAXIMUM_PAGE_COUNT {
+            let page_block_size = pages.of_page(page_index);
+            let page_input = LayoutInput {
+                available_space: AvailableSpace {
+                    inline_size: AvailableSize::definite(page_inline_size),
+                    block_size: AvailableSize::definite(page_block_size),
+                },
+                containing_block_constraints: input.containing_block_constraints,
+                sizing: RootSizingDirectives::default(),
+                participation: ParticipationInParentFormattingContext::Root,
+            };
+            let origin = FfiCssPixelPoint {
+                x: CssPixels::default(),
+                y: page_block_offset,
+            };
+            page_block_offset += page_block_size;
+            let is_last_allowed_page = page_index + 1 >= fragmentation::MAXIMUM_PAGE_COUNT;
+            let ColumnLayout {
+                outcome,
+                consumed_block_size,
+                root_line_data,
+                contents,
+                ..
+            } = self.layout_column(
+                ColumnLayoutUse::ContainerContent,
+                page_input,
+                if is_last_allowed_page {
+                    ColumnExtent::AllRemainingContent
+                } else {
+                    ColumnExtent::BlockSize(page_block_size)
+                },
+                incoming.take(),
+                page_index,
+                fragmentation::FragmentationKind::Page,
+            );
+            if let (Some(fragments), Some(contents)) = (self.run.fragments, contents) {
+                fragments.adopt_fragmentainer_contents(contents, origin, root_line_count);
+            }
+            if let Some(line_data) = root_line_data {
+                root_line_count += line_data.lines.len();
+                root_line_data_of_pages.push((line_data, origin));
+            }
+            let Some(outgoing) = outcome.outgoing else {
+                // NB: The contents are as tall as the pages before the last one and what the last one holds.
+                self.multicol_automatic_content_block_size
+                    .set(Some(origin.y + consumed_block_size));
+                break;
+            };
+            incoming = Some(outgoing);
+        }
+        self.margin_state_mut().reset();
+        if !root_line_data_of_pages.is_empty() {
+            *self.root_lines.borrow_mut() = used_values::LineDataState::Finished(
+                inline_content::InlineContent::concatenate_translated(&root_line_data_of_pages),
+            );
+        }
     }
 
     fn is_column_spanner(&self, node: Node) -> bool {
@@ -8203,6 +8304,7 @@ impl<'pass> BlockFormattingContext<'pass> {
                     ColumnExtent::BlockSize(block_size),
                     incoming,
                     column_count,
+                    fragmentation::FragmentationKind::Column,
                 );
                 column_count += 1;
                 violates_break_avoidance |= outcome.violates_break_avoidance;
@@ -8251,6 +8353,7 @@ impl<'pass> BlockFormattingContext<'pass> {
                 ColumnExtent::UntilForcedBreak,
                 incoming,
                 runs.len(),
+                fragmentation::FragmentationKind::Column,
             );
             tallest_unbreakable_block_size = tallest_unbreakable_block_size.max(outcome.tallest_unbreakable_block_size);
             runs.push(consumed_block_size);
@@ -8269,6 +8372,7 @@ impl<'pass> BlockFormattingContext<'pass> {
         extent: ColumnExtent,
         incoming: Option<std::rc::Rc<fragmentation::BlockBreakToken>>,
         column_index: usize,
+        kind: fragmentation::FragmentationKind,
     ) -> ColumnLayout {
         let (block_size, honors_forced_breaks) = match extent {
             ColumnExtent::BlockSize(block_size) => (Some(block_size), true),
@@ -8300,6 +8404,7 @@ impl<'pass> BlockFormattingContext<'pass> {
         column_root_cells.set_content_inline_size(column_inline_size);
         loop {
             let fragmentainer = fragmentation::FragmentainerSpace {
+                kind,
                 block_size,
                 honors_forced_breaks,
                 incoming: incoming.clone(),
@@ -8555,6 +8660,24 @@ impl<'pass> BlockFormattingContext<'pass> {
         summary
     }
 
+    /// Whether `child`, whose content box starts `content_block_offset` below the top of the root's content box, is the
+    /// document element of a document laid out across pages, which it then hands the pages left below that offset.
+    /// NB: Only the viewport has the document element as its child, and its content box is at the top of the first page.
+    fn hands_pages_to(&self, child: Node, content_block_offset: CssPixels) -> bool {
+        if !node_facts::has_flag(self.facts(child).data(), NodeFlag::IsDocumentElement) {
+            return false;
+        }
+        let pages = self.run.pass.pages();
+        let Some(document) = pages.document else {
+            return false;
+        };
+        self.run.pass.set_pages(super::run_state::PagesOfPass {
+            document_element: Some(document.below(content_block_offset)),
+            ..pages
+        });
+        true
+    }
+
     fn lay_out_root_contents(&self, run: &FormattingContextRun<'pass>, input: LayoutInput) {
         let available_space = input.available_space;
         if self.is_line_clamp_container && self.style(self.run.box_).max_lines() == 0 {
@@ -8581,6 +8704,16 @@ impl<'pass> BlockFormattingContext<'pass> {
                     self.line_clamp_point_found.set(true);
                 }
             }
+        }
+        // NB: The document element establishes a formatting context, inside of which nothing in another one breaks, so
+        //     it is the box laid out across the pages, rather than the viewport.
+        if input.sizing.paginates
+            && self.run.fragmentainer.is_none()
+            && node_facts::has_flag(self.facts(self.run.box_).data(), NodeFlag::IsDocumentElement)
+            && let Some(pages) = self.run.pass.pages().document_element
+        {
+            self.layout_pages(input, pages);
+            return;
         }
         if self.lays_out_multicol_container() {
             self.layout_multicol_container_rows(run, input.clone());

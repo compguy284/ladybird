@@ -597,7 +597,7 @@ interface Internals {
     undefined setPreferredColorScheme(DOMString colorScheme);
     undefined setMediaType(DOMString mediaType);
     DOMString pageGeometry(boolean isFirst, boolean isLeft, boolean isBlank);
-    DOMString printLayout();
+    DOMString printLayout(optional DOMString selectors = "");
     // The PDF document the page prints to, as a string of Latin-1 characters, one for each byte.
     DOMString printToPDF();
     // Simulates the window gaining or losing focus (e.g. browser chrome or another window taking focus).

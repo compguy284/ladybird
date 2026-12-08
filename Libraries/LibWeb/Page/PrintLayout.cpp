@@ -26,6 +26,13 @@ static CSS::PageFacts page_facts(size_t index)
     return { .is_first = index == 0, .is_left = index % 2 == 1, .is_blank = false };
 }
 
+// The block size layout gives a page: that of its page area, but no less than a pixel, as a page without height would
+// never reach the end of the document.
+static CSSPixels page_block_size(CSS::PageGeometry const& geometry)
+{
+    return max(geometry.page_area().height(), CSSPixels(1));
+}
+
 PrintLayout::PrintLayout(Page& page, CSS::PageGeometry const& user_agent_geometry)
     : m_page(page)
     , m_navigable(page.local_traversable())
@@ -44,10 +51,18 @@ PrintLayout::PrintLayout(Page& page, CSS::PageGeometry const& user_agent_geometr
     document->update_style();
     auto first_page = CSS::resolve_page_geometry(*document, page_facts(0), user_agent_geometry);
 
-    // Every page is laid out at the width of the page area of the first, which also gives the initial containing
-    // block its height.
+    // The document is laid out across pages as tall as their page areas, all as wide as the page area of the first
+    // page, which is also the initial containing block.
+    // NB: A page's geometry depends only on whether it is the first page and on which side of the spread it is, so
+    //     the second and third pages stand for every left and right page.
+    // FIXME: Lay out each page at the inline size of its own page area.
+    HTML::LocalNavigable::PageBlockSizes page_block_sizes {
+        .first = page_block_size(first_page),
+        .left = page_block_size(CSS::resolve_page_geometry(*document, page_facts(1), user_agent_geometry)),
+        .right = page_block_size(CSS::resolve_page_geometry(*document, page_facts(2), user_agent_geometry)),
+    };
     m_layout_viewport_size = first_page.page_area().size();
-    m_navigable->set_viewport_size_for_printing(m_layout_viewport_size);
+    m_navigable->set_viewport_size_for_printing(m_layout_viewport_size, page_block_sizes);
     document->update_layout(DOM::UpdateLayoutReason::Printing);
 
     CSSPixels content_height = 0;
@@ -62,10 +77,8 @@ PrintLayout::PrintLayout(Page& page, CSS::PageGeometry const& user_agent_geometr
     CSSPixels y = 0;
     for (size_t index = 0; index < maximum_page_count; ++index) {
         auto geometry = index == 0 ? first_page : CSS::resolve_page_geometry(*document, page_facts(index), user_agent_geometry);
-        auto page_area = geometry.page_area();
-        // NB: A page area without height would never reach the end of the document.
-        auto height = max(page_area.height(), CSSPixels(1));
-        m_pages.append({ .geometry = geometry, .document_rect = { 0, y, page_area.width(), height } });
+        auto height = page_block_size(geometry);
+        m_pages.append({ .geometry = geometry, .document_rect = { 0, y, m_layout_viewport_size.width(), height } });
         y += height;
         if (y >= content_height)
             break;

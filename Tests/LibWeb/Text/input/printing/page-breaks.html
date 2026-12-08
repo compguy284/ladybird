@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<style>
+    @page { size: 400px 300px; margin: 0 }
+    body { margin: 0; font: 16px/20px SerenitySans; }
+    p { margin: 0; }
+    .spacer { height: 10px; }
+    .block { height: 50px; }
+</style>
+<body></body>
+<script src="../include.js"></script>
+<script>
+test(() => {
+    // Each page shows 300px of the document, which holds 15 lines of 20px.
+    const lines = count => Array.from({ length: count }, (_, index) => `line ${index + 1}`).join("<br>");
+    const report = (label, html, selectors) => {
+        document.body.innerHTML = html;
+        println(`${label}:`);
+        for (const line of internals.printLayout(selectors).trimEnd().split("\n"))
+            println(`  ${line}`);
+    };
+
+    // The lines that would straddle the end of a page start the next one instead.
+    report("lines move to the next page whole",
+        `<div class="spacer"></div><p><span id="lines">${lines(20)}</span></p>`, "#lines");
+
+    report("forced breaks before and after boxes",
+        `<div id="a" class="block"></div>
+         <div id="b" class="block" style="break-before: page"></div>
+         <div id="c" class="block" style="break-after: page"></div>
+         <div id="d" class="block"></div>
+         <div id="e" class="block" style="break-before: column"></div>`, "#a, #b, #c, #d, #e");
+
+    // #avoids would straddle the end of the first page, and moves to the second, where #breaks straddles its end.
+    report("a box that avoids breaks inside it moves to the next page",
+        `<div style="height: 200px"></div>
+         <div id="avoids" style="break-inside: avoid; height: 150px"></div>
+         <div style="height: 100px"></div>
+         <div id="breaks"><div id="first-half" class="block"></div><div id="second-half" class="block"></div></div>`,
+        "#avoids, #first-half, #second-half");
+
+    report("a replaced element does not break",
+        `<div style="height: 200px"></div><canvas id="canvas" width="50" height="150" style="display: block"></canvas>`, "#canvas");
+
+    // With 10px above them, 14 lines fit on the first page.
+    report("the default widows keep two lines together",
+        `<div class="spacer"></div><p><span id="two-widows">${lines(15)}</span></p>`, "#two-widows");
+    report("more widows move more lines",
+        `<div class="spacer"></div><p style="widows: 4"><span id="four-widows">${lines(15)}</span></p>`, "#four-widows");
+
+    document.body.innerHTML = "";
+});
+</script>

@@ -244,6 +244,12 @@ pub struct FfiLayoutUpdateDocumentFacts {
     pub suppresses_viewport_scrolling: bool,
     pub viewport_inline_size_raw: i32,
     pub viewport_block_size_raw: i32,
+    /// The document is laid out for printing, across pages whose page areas are as tall as these: the first page's,
+    /// and those of the left and right pages after it.
+    pub paginates: bool,
+    pub first_page_block_size_raw: i32,
+    pub left_page_block_size_raw: i32,
+    pub right_page_block_size_raw: i32,
     /// The document's style node, which a layout tree build walks from.
     pub document_style_node: u32,
     /// The document holds list owners whose item counters went stale without changing what they
@@ -911,6 +917,11 @@ impl LayoutRoundJob {
             viewport_block_size: crate::layout::CssPixels::from_raw(facts.viewport_block_size_raw),
             document_in_quirks_mode: facts.document_in_quirks_mode,
             document_in_limited_quirks_mode: facts.document_in_limited_quirks_mode,
+            pages: facts.paginates.then(|| crate::layout::fragmentation::PageBlockSizes {
+                first: crate::layout::CssPixels::from_raw(facts.first_page_block_size_raw),
+                left: crate::layout::CssPixels::from_raw(facts.left_page_block_size_raw),
+                right: crate::layout::CssPixels::from_raw(facts.right_page_block_size_raw),
+            }),
         };
         // The round cannot call the host, which hears of the boxes nodes gain and lose once it is over.
         state.arena_mut().queue_box_presence();
@@ -1449,6 +1460,10 @@ mod tests {
             suppresses_viewport_scrolling: false,
             viewport_inline_size_raw: 0,
             viewport_block_size_raw: 0,
+            paginates: false,
+            first_page_block_size_raw: 0,
+            left_page_block_size_raw: 0,
+            right_page_block_size_raw: 0,
             document_style_node: 0,
             has_stale_list_item_counters: false,
         }

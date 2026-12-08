@@ -4020,6 +4020,8 @@ pub(crate) struct LayoutStageFacts {
     pub(crate) viewport_block_size: CssPixels,
     pub(crate) document_in_quirks_mode: bool,
     pub(crate) document_in_limited_quirks_mode: bool,
+    /// The block sizes of the pages the document is laid out across, as it is for printing.
+    pub(crate) pages: Option<super::fragmentation::PageBlockSizes>,
 }
 
 /// What a layout stage computes from: the arena and the layout stage's scratch, borrowed for the
@@ -4183,7 +4185,7 @@ fn compute_root_layout(input: LayoutStageInput<'_>, should_collect_devtools_layo
                     &mut root_cells,
                 );
             }
-            let input = LayoutInput::new(
+            let mut input = LayoutInput::new(
                 AvailableSpace {
                     inline_size: AvailableSize::definite(viewport_inline_size),
                     block_size: AvailableSize::definite(viewport_block_size),
@@ -4191,6 +4193,13 @@ fn compute_root_layout(input: LayoutStageInput<'_>, should_collect_devtools_layo
                 ContainingBlockConstraints::default(),
                 ParticipationInParentFormattingContext::Root,
             );
+            // FIXME: Paginate a document whose root is an SVG element.
+            let pages = stage.pages.filter(|_| root_for_layout == root);
+            pass.set_pages(super::run_state::PagesOfPass {
+                document: pages,
+                document_element: None,
+            });
+            input.sizing.paginates = pages.is_some();
             let request = RunRequest::new(
                 &pass,
                 root_for_layout,
@@ -4477,6 +4486,7 @@ mod baseline_tests {
                 viewport_block_size: CssPixels::from_integer(600),
                 document_in_quirks_mode: false,
                 document_in_limited_quirks_mode: false,
+                pages: None,
             },
         );
         RunState::with_root(pass, parent, Node::INVALID, None, |_, pass| {

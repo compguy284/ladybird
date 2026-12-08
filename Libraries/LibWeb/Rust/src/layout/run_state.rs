@@ -24,6 +24,18 @@ pub(crate) struct LayoutScratch {
     text_memos: super::rendered_text::TextMemos,
     prepared_inline_content_memos: super::prepared_inline_content::PreparedInlineContentMemos,
     fragment_builder_scratch: fragment_tree::FragmentBuilderScratch,
+    /// The pages of a document laid out for printing, which the runs laid out across them read here rather than from
+    /// their input: every run copies its input down the box tree.
+    pub(super) pages: std::sync::Mutex<PagesOfPass>,
+}
+
+/// The block sizes of the pages a pass lays a document out across, as it is for printing.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct PagesOfPass {
+    /// The pages of the document, which the viewport's run starts at the top of.
+    pub(crate) document: Option<super::fragmentation::PageBlockSizes>,
+    /// The pages left to the document element, whose content box starts below the top of the first page.
+    pub(crate) document_element: Option<super::fragmentation::PageBlockSizes>,
 }
 
 impl LayoutScratch {

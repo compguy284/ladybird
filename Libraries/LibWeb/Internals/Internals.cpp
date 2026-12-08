@@ -4055,7 +4055,10 @@ Utf16String Internals::page_geometry(bool is_first, bool is_left, bool is_blank)
         geometry.margin_top, geometry.margin_right, geometry.margin_bottom, geometry.margin_left);
 }
 
-Utf16String Internals::print_layout()
+// The pages of the document as it prints, and the pages that the fragments of the elements that match `selectors` land
+// on: one for each of the rects of an element's boxes, such as each of the lines of an inline box, or "cut" for a rect
+// that a page cuts.
+Utf16String Internals::print_layout(Utf16String const& selectors)
 {
     StringBuilder builder;
     PrintLayout layout { page(), CSS::default_page_geometry() };
@@ -4071,6 +4074,43 @@ Utf16String Internals::print_layout()
         builder.appendff("page {}: {}x{}, area {}x{} at {},{}, shows document y {} to {}\n", index + 1,
             printed_page.geometry.page_size.width(), printed_page.geometry.page_size.height(), area.width(), area.height(), area.x(), area.y(),
             printed_page.document_rect.top(), printed_page.document_rect.bottom());
+    }
+
+    if (selectors.is_empty())
+        return Utf16String::from_utf8_without_validation(builder.string_view());
+    auto elements = document.query_selector_all(selectors);
+    if (elements.is_error())
+        return "invalid selectors"_utf16;
+    auto scroll_offset = document.navigable() ? document.navigable()->viewport_scroll_offset() : CSSPixelPoint {};
+    auto page_of = [&](CSSPixelRect const& rect) -> Optional<size_t> {
+        for (size_t index = 0; index < layout.pages().size(); ++index) {
+            auto const& document_rect = layout.pages()[index].document_rect;
+            if (rect.top() >= document_rect.top() && rect.top() < document_rect.bottom())
+                return index;
+        }
+        return {};
+    };
+    for (size_t index = 0; index < elements.value()->length(); ++index) {
+        auto const& element = as<DOM::Element>(*elements.value()->item(index));
+        builder.appendff("{}:", element.id().has_value() ? *element.id() : element.local_name());
+        Vector<CSSPixelRect> rects;
+        DOM::RustFFI::rust_dom_element_client_rects(&element, &rects, [](void* rects, CSSPixelRect rect) {
+            static_cast<Vector<CSSPixelRect>*>(rects)->append(rect);
+        });
+        for (auto rect : rects) {
+            rect.translate_by(scroll_offset);
+            auto page = page_of(rect);
+            if (!page.has_value()) {
+                builder.append(" off the pages"sv);
+                continue;
+            }
+            auto const& document_rect = layout.pages()[*page].document_rect;
+            if (rect.bottom() > document_rect.bottom())
+                builder.appendff(" cut by page {}", *page + 1);
+            else
+                builder.appendff(" {}", *page + 1);
+        }
+        builder.append('\n');
     }
     return Utf16String::from_utf8_without_validation(builder.string_view());
 }

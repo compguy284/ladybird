@@ -442,6 +442,11 @@ pub(crate) struct RootSizingDirectives {
     // Input-only: MathML layout lays out an embellished operator with the size its core operator should stretch to
     // cover.
     pub(crate) math_stretch_size_constraint: Option<MathStretchSizeConstraint>,
+    // Input-only: the run of the document element lays out its contents across the pages of the pass, one below the
+    // other, as the document is laid out for printing, and the viewport's run hands it the pages left below where its
+    // content box starts. The block sizes of the pages are the pass's (see LayoutPass::pages()), as the input of every
+    // run below would otherwise carry them.
+    pub(crate) paginates: bool,
 }
 
 /// The content block size the root of an item's run takes once its contents are laid out.
