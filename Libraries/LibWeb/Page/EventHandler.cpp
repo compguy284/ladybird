@@ -73,6 +73,7 @@
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Painting/ChromeWidget.h>
 #include <LibWeb/Painting/DocumentPaintState.h>
+#include <LibWeb/Painting/PaintingRustBridge.h>
 #include <LibWeb/Painting/ScrollSnap.h>
 #include <LibWeb/PointerLock/PointerLock.h>
 #include <LibWeb/Selection/Selection.h>
@@ -2302,6 +2303,103 @@ static Optional<DraggedSelection> selection_to_drag(Layout::BegunRead const& rea
     return dragged_selection;
 }
 
+// https://html.spec.whatwg.org/multipage/dnd.html#drag-data-store-default-feedback
+// INTEROP: Like Blink and Gecko, the default feedback of a dragged selection is the selected content as it renders, but
+//          without the highlight of the selection and the backgrounds behind it, cut to the part that is in the viewport.
+//          Returns an image allocated with new, and the point in it under the drag origin, or null.
+static HTML::DragImage* generate_selection_drag_image(DraggedSelection const& dragged_selection, CSSPixelPoint drag_origin, CSSPixelPoint& hot_spot)
+{
+    // Find the selected content, and the element that contains it.
+    GC::Ptr<DOM::Range> range;
+    GC::Ptr<DOM::Element> element;
+    if (dragged_selection.text_control) {
+        auto* text_control = as_if<HTML::FormAssociatedTextControlElement>(*dragged_selection.text_control);
+        auto text_node = text_control ? text_control->form_associated_element_to_text_node() : nullptr;
+        if (!text_node)
+            return nullptr;
+        auto length = text_node->length_in_utf16_code_units();
+        auto start = min(dragged_selection.text_control_start, length);
+        auto end = min(dragged_selection.text_control_end, length);
+        range = DOM::Range::create(*text_node, start, *text_node, end);
+        element = dragged_selection.text_control;
+    } else if (dragged_selection.range) {
+        range = dragged_selection.range;
+        auto ancestor = range->common_ancestor_container();
+        if (auto* ancestor_element = as_if<DOM::Element>(*ancestor))
+            element = ancestor_element;
+        else if (is<DOM::Document>(*ancestor))
+            element = ancestor->document().document_element();
+        else
+            element = ancestor->parent_or_shadow_host_element();
+    }
+    if (!range || !element)
+        return nullptr;
+
+    auto& document = element->document();
+    auto navigable = document.navigable();
+    if (!navigable)
+        return nullptr;
+
+    auto raster = document.rasterize_element(*element, {}, drag_origin, Painting::ElementRasterContent::SelectionDragImage);
+    if (!raster.has_value() || raster->size.is_empty())
+        return nullptr;
+
+    // NB: The raster is of the element's box and everything it draws, of which only the selected content is wanted. Keep
+    //     the parts of the raster that the rectangles of the selection cover in the viewport.
+    Vector<Gfx::DoubleRect> client_rects;
+    DOM::RustFFI::rust_dom_range_client_rects(range.ptr(), &client_rects, [](void* client_rects, DOM::RustFFI::ClientRect rect) {
+        static_cast<Vector<Gfx::DoubleRect>*>(client_rects)->append({ rect.x, rect.y, rect.width, rect.height });
+    });
+    Gfx::DoubleRect viewport_rect { {}, navigable->viewport_rect().size().to_type<double>() };
+    Gfx::DoubleRect raster_rect { {}, raster->size.to_type<double>() };
+    auto offset_in_raster = (raster->point_in_raster - drag_origin).to_type<double>();
+    Vector<Gfx::DoubleRect> rects_in_raster;
+    Optional<Gfx::DoubleRect> bounds;
+    for (auto rect : client_rects) {
+        rect.intersect(viewport_rect);
+        rect.translate_by(offset_in_raster);
+        rect.intersect(raster_rect);
+        if (rect.is_empty())
+            continue;
+        rects_in_raster.append(rect);
+        bounds = bounds.has_value() ? bounds->united(rect) : rect;
+    }
+    if (!bounds.has_value())
+        return nullptr;
+
+    auto const& frame = raster->frame;
+    auto device_pixels_per_raster_pixel = frame.width() / raster->size.width().to_double();
+    auto to_device_rect = [&](Gfx::DoubleRect const& rect) {
+        auto device_rect = Gfx::enclosing_int_rect(rect.scaled(device_pixels_per_raster_pixel).to_type<float>());
+        return device_rect.intersected(frame.rect());
+    };
+    auto device_bounds = to_device_rect(*bounds);
+    if (device_bounds.is_empty())
+        return nullptr;
+
+    auto bitmap = Gfx::Bitmap::create_shareable(frame.format(), frame.alpha_type(), device_bounds.size());
+    if (bitmap.is_error())
+        return nullptr;
+    // NB: A new shareable bitmap is transparent.
+    auto source_pixels = frame.pixels();
+    for (auto const& rect : rects_in_raster) {
+        auto device_rect = to_device_rect(rect);
+        for (int y = device_rect.top(); y < device_rect.bottom(); ++y) {
+            auto const* source = source_pixels.offset_pointer(y * frame.pitch() + device_rect.left() * sizeof(u32));
+            auto* destination = bitmap.value()->scanline_u8(y - device_bounds.top()) + (device_rect.left() - device_bounds.left()) * sizeof(u32);
+            memcpy(destination, source, device_rect.width() * sizeof(u32));
+        }
+    }
+
+    auto image_frame = Gfx::DecodedImageFrame::create(bitmap.value());
+    if (image_frame.is_error())
+        return nullptr;
+
+    auto image_rect = device_bounds.to_type<double>().scaled(1 / device_pixels_per_raster_pixel).to_type<CSSPixels>();
+    hot_spot = raster->point_in_raster - image_rect.location();
+    return new HTML::DragImage { image_frame.release_value(), image_rect.size() };
+}
+
 EventResult EventHandler::handle_drag_and_drop_event(DragEvent::Type type, CSSPixelPoint visual_viewport_position, CSSPixelPoint screen_position, u32 button, u32 buttons, u32 modifiers, Vector<HTML::SelectedFile> files)
 {
     if (!m_navigable->active_document())
@@ -2411,14 +2509,15 @@ EventResult EventHandler::handle_drag_and_drop_event(DragEvent::Type type, CSSPi
             m_dragged_selection = selection_to_drag(read, *m_navigable, document, *m_mousedown_visual_viewport_position);
         Optional<DraggedSelectionInput> dragged_selection_input;
         if (m_dragged_selection.has_value()) {
-            // FIXME: Base the default feedback of a dragged selection on the selection's rendering.
+            CSSPixelPoint hot_spot;
+            auto* feedback = generate_selection_drag_image(*m_dragged_selection, drag_origin, hot_spot);
             dragged_selection_input = DraggedSelectionInput {
                 .source_node = m_dragged_selection->source_node.ptr(),
                 .text = m_dragged_selection->text.raw_identity(),
                 .html = m_dragged_selection->html.is_empty() ? 0 : m_dragged_selection->html.raw_identity(),
-                .feedback = nullptr,
-                .hot_spot_x = 0,
-                .hot_spot_y = 0,
+                .feedback = feedback,
+                .hot_spot_x = hot_spot.x().to_double(),
+                .hot_spot_y = hot_spot.y().to_double(),
                 .is_editable = m_dragged_selection->is_editable,
             };
         }

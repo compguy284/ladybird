@@ -146,6 +146,10 @@ fn highlight_layers_for_fragment<O: Observer>(
         .collect();
     layers.dedup();
     layers.extend(BUILT_IN_HIGHLIGHT_LAYERS);
+    // NB: The drag image of a dragged selection shows the selected text as it would be without the selection.
+    if recorder.inputs.paints_selection_drag_image {
+        layers.retain(|layer| *layer != HighlightLayer::BuiltIn(HighlightPseudoElement::Selection));
+    }
     layers
 }
 

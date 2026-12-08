@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<style>
+    body {
+        margin: 0;
+    }
+    p,
+    input {
+        display: block;
+        margin: 0 0 20px 0;
+        width: 400px;
+        font: 20px/20px monospace;
+        color: black;
+        background: yellow;
+    }
+    input {
+        box-sizing: border-box;
+        height: 40px;
+        border: 2px solid blue;
+        padding: 8px;
+    }
+    ::selection {
+        color: red;
+        background: lime;
+    }
+</style>
+<p id="text">aaa <span id="word">bbbb</span> ccc</p>
+<input id="field" value="aaa bbbb ccc" />
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const wordRect = word.getBoundingClientRect();
+        const characterWidth = wordRect.width / 4;
+
+        const describeDragImage = ({ left, top, width, height }, pressX, pressY) => {
+            const rect = internals.dragImageRect();
+            if (!rect) {
+                println("no drag image");
+                return;
+            }
+            const [x, y, imageWidth, imageHeight] = rect.match(/[\d.]+/g).map(Number);
+            println(`size of the selection: ${Math.abs(imageWidth - width) < 1 && Math.abs(imageHeight - height) < 1}`);
+            // The pointer moved 10px down from where it pressed.
+            println(`where the selection is, under the pointer: ${Math.abs(x - left) < 1 && Math.abs(y - (top + 10)) < 1}`);
+
+            let hasText = false;
+            let hasColor = false;
+            for (let pixelY = 0; pixelY < imageHeight; ++pixelY) {
+                for (let pixelX = 0; pixelX < imageWidth; ++pixelX) {
+                    const [r, g, b, a = 1] = internals
+                        .dragImagePixel(pixelX, pixelY)
+                        .match(/[\d.]+/g)
+                        .map(Number);
+                    if (a === 0) continue;
+                    hasText = true;
+                    if (r > 64 || g > 64 || b > 64) hasColor = true;
+                }
+            }
+            println(`shows the text: ${hasText}`);
+            println(`shows only the text, without highlight or background: ${!hasColor}`);
+        };
+
+        const dragAndDescribe = (selectionRect, pressX, pressY) => {
+            internals.mouseDown(pressX, pressY, 1);
+            internals.mouseMove(pressX, pressY + 10, 0, 1);
+            describeDragImage(selectionRect, pressX, pressY);
+            internals.mouseUp(pressX, pressY + 10, 0);
+            println(`drag image after the drop: ${internals.dragImageRect()}`);
+        };
+
+        println("== Selection of a word in the middle of a line");
+        getSelection().selectAllChildren(word);
+        dragAndDescribe(wordRect, wordRect.left + 5, wordRect.top + 10);
+
+        println("== Selection in a text input");
+        field.focus();
+        field.setSelectionRange(4, 8);
+        const fieldRect = field.getBoundingClientRect();
+        const selectionRect = {
+            // NB: The word starts as far into the field's text as into the paragraph's, in the same font.
+            left: fieldRect.left + 10 + wordRect.left - text.getBoundingClientRect().left,
+            top: fieldRect.top + 10,
+            width: 4 * characterWidth,
+            height: 20,
+        };
+        dragAndDescribe(selectionRect, selectionRect.left + 5, selectionRect.top + 10);
+    });
+</script>

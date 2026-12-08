@@ -718,7 +718,7 @@ Optional<DisplayListRecording> start_rust_display_list_recording(Layout::BegunRe
     return recording;
 }
 
-Optional<ElementRaster> rasterize_element(Layout::BegunRead const& read, DOM::Document& document, Layout::Node const& layout_node, Optional<CSSPixelSize> maximum_size, Optional<CSSPixelPoint> point_in_viewport)
+Optional<ElementRaster> rasterize_element(Layout::BegunRead const& read, DOM::Document& document, Layout::Node const& layout_node, Optional<CSSPixelSize> maximum_size, Optional<CSSPixelPoint> point_in_viewport, ElementRasterContent content)
 {
     auto* host = document_host(document);
     HTML::PaintConfig paint_config { .records_whole_document = true };
@@ -726,6 +726,7 @@ Optional<ElementRaster> rasterize_element(Layout::BegunRead const& read, DOM::Do
         paint_config = navigable->stamp_paint_config(paint_config);
     RecordingInputsStorage storage;
     fill_recording_inputs(storage, read, document, {}, PaintCommandCacheMode::ReadOnly, paint_config, {});
+    storage.inputs.paints_selection_drag_image = content == ElementRasterContent::SelectionDragImage;
     RecordingPublishContext publish_context { host, read };
     RefPtr<Gfx::Bitmap> bitmap;
     Layout::RustFFI::FfiElementRasterTarget target {

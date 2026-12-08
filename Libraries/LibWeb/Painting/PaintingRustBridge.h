@@ -72,7 +72,7 @@ struct ElementRaster {
 WEB_API Optional<DisplayListRecording> start_rust_display_list_recording(Layout::BegunRead const&, DOM::Document&, u64 visual_context_tree_structural_epoch, Optional<Gfx::Color> surface_clear_color, PaintCommandCacheMode, HTML::PaintConfig const&, InspectorOverlayInputs const&, Optional<Compositor::FlightPresentation> committed = {});
 // Rasterizes the box `layout_node` of the document alone, scaled down to fit in `maximum_size`, if given. Returns the
 // raster, its size after that scale, and where `point_in_viewport` lands in it.
-WEB_API Optional<ElementRaster> rasterize_element(Layout::BegunRead const&, DOM::Document&, Layout::Node const&, Optional<CSSPixelSize> maximum_size = {}, Optional<CSSPixelPoint> point_in_viewport = {});
+WEB_API Optional<ElementRaster> rasterize_element(Layout::BegunRead const&, DOM::Document&, Layout::Node const&, Optional<CSSPixelSize> maximum_size = {}, Optional<CSSPixelPoint> point_in_viewport = {}, ElementRasterContent = ElementRasterContent::Rendering);
 // Commits the navigable's next frame, which keeps the display list the compositor has, to the render owner, which
 // presents it with `presentation` beside the event loop.
 WEB_API void commit_unrecorded_frame(Layout::BegunRead const&, DOM::Document&, Compositor::FlightPresentation presentation);

@@ -75,6 +75,9 @@ pub(crate) struct RecordingInputs {
     pub records_whole_document: bool,
     /// The box that a recording records alone, with what it contains.
     pub isolated_subtree: Option<NodeSlotId>,
+    /// Records the drag image of a dragged selection: what the boxes draw in their foreground, without the highlight
+    /// of the selection, and none of their backgrounds, borders, outlines, or overlays.
+    pub paints_selection_drag_image: bool,
     /// Notes beside the records which box and phase recorded each and the text each glyph run draws, for the display
     /// list dump.
     pub notes_record_origins: bool,

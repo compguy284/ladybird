@@ -170,6 +170,19 @@ impl<O: Observer> PaintRecorder<'_, O> {
     }
 
     fn producer_is_skipped(&mut self, owner: NodeSlotId, kind: ProducerKind) -> bool {
+        if self.inputs.paints_selection_drag_image
+            && matches!(
+                kind,
+                ProducerKind::DrawBackground
+                    | ProducerKind::DrawBorder
+                    | ProducerKind::DrawTableCollapsedBorder
+                    | ProducerKind::DrawOutline
+                    | ProducerKind::DrawOverlay
+                    | ProducerKind::InlinePiece(_)
+            )
+        {
+            return true;
+        }
         draw_phase(kind).is_some_and(|phase| self.base_paint_facts(owner).paint_phase_mask & phase.bit() == 0)
             || (kind != ProducerKind::Svg
                 && !self.is_recording_svg_resource_content()

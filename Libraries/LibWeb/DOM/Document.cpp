@@ -11286,7 +11286,7 @@ Utf16String Document::dump_display_list(Painting::DisplayListDumpOptions const& 
     return Painting::serialize_painting_dump(read, *this, options);
 }
 
-Optional<Painting::ElementRaster> Document::rasterize_element(Element& element, Optional<CSSPixelSize> maximum_size, Optional<CSSPixelPoint> point_in_viewport)
+Optional<Painting::ElementRaster> Document::rasterize_element(Element& element, Optional<CSSPixelSize> maximum_size, Optional<CSSPixelPoint> point_in_viewport, Painting::ElementRasterContent content)
 {
     Layout::ForcedReadScope read { *this };
     update_layout(UpdateLayoutReason::RasterizeElement);
@@ -11310,7 +11310,7 @@ Optional<Painting::ElementRaster> Document::rasterize_element(Element& element, 
     });
     page().compositor_host().flush_canvas_2d_stream();
 
-    return Painting::rasterize_element(read, *this, *layout_node, maximum_size, point_in_viewport);
+    return Painting::rasterize_element(read, *this, *layout_node, maximum_size, point_in_viewport, content);
 }
 
 Utf16String Document::dump_stacking_context_tree()

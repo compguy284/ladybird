@@ -257,7 +257,7 @@ pub(crate) fn paint_image_foreground<O: Observer>(recorder: &mut PaintRecorder<'
 
     paint_custom_highlight_washes(recorder, paintable, image_rect_device_pixels);
 
-    if recorder.data(paintable).selection_state != 0 {
+    if recorder.data(paintable).selection_state != 0 && !recorder.inputs.paints_selection_drag_image {
         let selection_wash_color = recorder.element_selection_style(paintable).facts.wash_color;
         if selection_wash_color.alpha() > 0 {
             let backdrop = recorder
