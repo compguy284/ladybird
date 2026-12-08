@@ -3125,6 +3125,33 @@ void LocalNavigable::set_viewport_size(CSSPixelSize size, InvalidateDisplayList 
     }
 }
 
+void LocalNavigable::set_viewport_size_for_printing(CSSPixelSize size)
+{
+    VERIFY(!m_viewport_size_before_printing.has_value());
+    m_viewport_size_before_printing = m_viewport_size;
+    set_viewport_size_for_layout_only(size);
+}
+
+void LocalNavigable::restore_viewport_size_after_printing()
+{
+    VERIFY(m_viewport_size_before_printing.has_value());
+    set_viewport_size_for_layout_only(m_viewport_size_before_printing.release_value());
+}
+
+void LocalNavigable::set_viewport_size_for_layout_only(CSSPixelSize size)
+{
+    if (m_viewport_size == size)
+        return;
+    auto previous_viewport_size = m_viewport_size;
+    m_viewport_size = size;
+    if (auto document = active_document()) {
+        document->invalidate_style_for_viewport_change(previous_viewport_size);
+        document->set_needs_media_query_evaluation();
+        document->set_needs_layout_update(DOM::SetNeedsLayoutReason::Printing);
+        document->set_needs_repaint(Badge<HTML::LocalNavigable> {}, InvalidateDisplayList::No);
+    }
+}
+
 Optional<CSSPixelRect> LocalNavigable::viewport_intersection() const
 {
     if (!parent() || !is_local_root())

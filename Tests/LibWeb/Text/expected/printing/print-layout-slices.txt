@@ -1,0 +1,25 @@
+default pages:
+  laid out at 740.40625x980.40625, body is 740.40625px wide
+  page 1: 816x1056, area 740.40625x980.40625 at 37.796875,37.796875, shows document y 0 to 980.40625
+  page 2: 816x1056, area 740.40625x980.40625 at 37.796875,37.796875, shows document y 980.40625 to 1960.8125
+  page 3: 816x1056, area 740.40625x980.40625 at 37.796875,37.796875, shows document y 1960.8125 to 2941.21875
+  body width on screen before 800, after 800, document height after 7591
+a larger first page:
+  laid out at 400x650, body is 400px wide
+  page 1: 500x1000, area 400x650 at 50,300, shows document y 0 to 650
+  page 2: 500x1000, area 400x900 at 50,50, shows document y 650 to 1550
+  page 3: 500x1000, area 400x900 at 50,50, shows document y 1550 to 2450
+  page 4: 500x1000, area 400x900 at 50,50, shows document y 2450 to 3350
+  body width on screen before 800, after 800, document height after 7682
+left and right pages:
+  laid out at 400x500, body is 400px wide
+  page 1: 400x1000, area 400x500 at 0,0, shows document y 0 to 500
+  page 2: 400x1000, area 300x1000 at 100,0, shows document y 500 to 1500
+  page 3: 400x1000, area 400x500 at 0,0, shows document y 1500 to 2000
+  page 4: 400x1000, area 300x1000 at 100,0, shows document y 2000 to 3000
+  body width on screen before 800, after 800, document height after 7773
+an empty document prints one page:
+  laid out at 424.40625x424.40625, body is 0px wide
+  page 1: 500x500, area 424.40625x424.40625 at 37.796875,37.796875, shows document y 0 to 424.40625
+  body width on screen before 0, after 0, document height after 600
+resize events: 0

@@ -81,6 +81,7 @@ enum class ShouldComputeRole {
     X(MathMLAttributeChange)                          \
     X(FrameScrollingAttributeChange)                  \
     X(NavigableSetViewportSize)                       \
+    X(Printing)                                       \
     X(SVGImageElementFetchTheDocument)                \
     X(SVGResourceElementAttributeChange)              \
     X(SVGViewBoxChange)                               \

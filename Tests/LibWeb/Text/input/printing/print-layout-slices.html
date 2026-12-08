@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<style>
+    body { margin: 0; }
+    #tall { height: 2500px; }
+    @media print { #screen-only { display: none; } }
+    #screen-only { height: 5000px; }
+</style>
+<div id="tall"></div>
+<div id="screen-only"></div>
+<script src="../include.js"></script>
+<script>
+asyncTest(async done => {
+    let resizeEvents = 0;
+    window.addEventListener("resize", () => ++resizeEvents);
+    const style = document.createElement("style");
+    document.head.appendChild(style);
+
+    const report = (label, css) => {
+        style.textContent = css;
+        const before = document.body.getBoundingClientRect().width;
+        println(`${label}:`);
+        for (const line of internals.printLayout().trimEnd().split("\n"))
+            println(`  ${line}`);
+        const after = document.body.getBoundingClientRect().width;
+        println(`  body width on screen before ${before}, after ${after}, document height after ${document.documentElement.scrollHeight}`);
+    };
+
+    // The default page is US Letter with 1cm margins, and print hides the 5000px of #screen-only.
+    report("default pages", "");
+    report("a larger first page", "@page { size: 500px 1000px; margin: 50px } @page :first { margin-top: 300px }");
+    report("left and right pages", "@page { size: 400px 1000px; margin: 0 } @page :left { margin-left: 100px } @page :right { margin-bottom: 500px }");
+    report("an empty document prints one page", "@page { size: 500px } html { display: none }");
+
+    style.remove();
+
+    // Printing lays the document out at another size without resizing the window.
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    println(`resize events: ${resizeEvents}`);
+    done();
+});
+</script>

@@ -466,6 +466,7 @@ set(SOURCES
     Page/EventHandler.cpp
     Page/MiddleButtonScrollHandler.cpp
     Page/Page.cpp
+    Page/PrintLayout.cpp
     Page/PageCursor.cpp
     Page/PageHoverLink.cpp
     Page/RenderingStats.cpp

@@ -114,6 +114,7 @@
 #include <LibWeb/NotificationsAPI/Notification.h>
 #include <LibWeb/Page/EventHandler.h>
 #include <LibWeb/Page/Page.h>
+#include <LibWeb/Page/PrintLayout.h>
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Painting/DocumentPaintState.h>
 #include <LibWeb/Painting/HitTestResult.h>
@@ -4052,6 +4053,26 @@ Utf16String Internals::page_geometry(bool is_first, bool is_left, bool is_blank)
     auto geometry = CSS::resolve_page_geometry(document, { .is_first = is_first, .is_left = is_left, .is_blank = is_blank }, CSS::default_page_geometry());
     return Utf16String::formatted("{}x{}, margins {} {} {} {}", geometry.page_size.width(), geometry.page_size.height(),
         geometry.margin_top, geometry.margin_right, geometry.margin_bottom, geometry.margin_left);
+}
+
+Utf16String Internals::print_layout()
+{
+    StringBuilder builder;
+    PrintLayout layout { page(), CSS::default_page_geometry() };
+    auto& document = window().associated_document();
+    CSSPixelRect body_rect;
+    if (auto* body = document.body())
+        DOM::RustFFI::rust_dom_element_bounding_client_rect(body, &body_rect);
+    builder.appendff("laid out at {}x{}, body is {}px wide\n", layout.layout_viewport_size().width(), layout.layout_viewport_size().height(),
+        body_rect.width());
+    for (size_t index = 0; index < layout.pages().size(); ++index) {
+        auto const& printed_page = layout.pages()[index];
+        auto area = printed_page.geometry.page_area();
+        builder.appendff("page {}: {}x{}, area {}x{} at {},{}, shows document y {} to {}\n", index + 1,
+            printed_page.geometry.page_size.width(), printed_page.geometry.page_size.height(), area.width(), area.height(), area.x(), area.y(),
+            printed_page.document_rect.top(), printed_page.document_rect.bottom());
+    }
+    return Utf16String::from_utf8_without_validation(builder.string_view());
 }
 
 void Internals::set_page_focus(bool has_focus)

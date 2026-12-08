@@ -265,6 +265,7 @@ enum class InvalidateLayoutTreeReason {
     X(SVGDecodedImageDataRender, false)             \
     X(ScrollCursorIntoView, false)                  \
     X(ScrollTimelineSource, false)                  \
+    X(Printing, false)                              \
     X(ProcessScreenshot, false)                     \
     X(SVGGraphicsElementGetBBox, true)              \
     X(SVGGraphicsElementGetCTM, false)              \

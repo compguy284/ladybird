@@ -251,6 +251,12 @@ public:
     void set_viewport_size_after_rendering_update_in_flight(CSSPixelSize);
     void take_viewport_size_held_for_rendering_update_in_flight();
 
+    // Printing lays the document out at the size of a page area until the size before it is restored. Only layout,
+    // style and media queries see that size: the compositor, viewport clients and resize events keep the window's.
+    void set_viewport_size_for_printing(CSSPixelSize);
+    void restore_viewport_size_after_printing();
+    bool is_laid_out_for_printing() const { return m_viewport_size_before_printing.has_value(); }
+
     // The part of the viewport of a local root another process embeds that the top-level viewport shows, in this
     // viewport's coordinates, as its embedder last reported. None of it until then.
     Optional<CSSPixelRect> viewport_intersection() const;
@@ -653,6 +659,8 @@ private:
 
     CSSPixelSize m_viewport_size;
     Optional<CSSPixelSize> m_viewport_size_held_for_rendering_update_in_flight;
+    Optional<CSSPixelSize> m_viewport_size_before_printing;
+    void set_viewport_size_for_layout_only(CSSPixelSize);
     Optional<CSSPixelRect> m_viewport_intersection;
     CSSPixelPoint m_viewport_scroll_offset;
     struct PendingPersistedStateRestoration {
