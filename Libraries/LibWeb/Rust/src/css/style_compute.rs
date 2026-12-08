@@ -184,6 +184,11 @@ pub(crate) fn ex_length_unit() -> u8 {
     *EX.get_or_init(|| LENGTH_UNIT_NAMES.iter().position(|&name| name == "ex").unwrap() as u8)
 }
 
+pub(crate) fn rem_length_unit() -> u8 {
+    static REM: OnceLock<u8> = OnceLock::new();
+    *REM.get_or_init(|| LENGTH_UNIT_NAMES.iter().position(|&name| name == "rem").unwrap() as u8)
+}
+
 pub(crate) fn none_keyword() -> u16 {
     keyword::NONE
 }

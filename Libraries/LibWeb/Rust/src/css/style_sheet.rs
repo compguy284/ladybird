@@ -69,7 +69,7 @@ pub extern "C" fn rust_media_evaluation_state_free(state: OwnedBox<NativeMediaEv
 pub struct NativeStyleSheet {
     identity: u64,
     rules: Rc<NativeRuleList>,
-    media: MediaList,
+    pub(crate) media: MediaList,
     flags: Cell<u8>,
     media_state: Cell<NativeStyleSheetMediaState>,
     imports: RefCell<HashMap<u64, Rc<NativeStyleSheet>>>,
@@ -616,7 +616,7 @@ fn write_rule_conditions(host: &crate::render_state::DocumentHost, conditions: V
 
 // Keep first-seen sibling order and emit descendants before their parent, including the
 // implicit outer layer. Names remain UTF-16 and each distinct qualified name is copied once.
-fn cascade_layer_order<'a>(sheets: impl IntoIterator<Item = &'a NativeStyleSheet>) -> Vec<Vec<u16>> {
+pub(crate) fn cascade_layer_order<'a>(sheets: impl IntoIterator<Item = &'a NativeStyleSheet>) -> Vec<Vec<u16>> {
     let mut names = HashMap::<Vec<u16>, usize>::new();
     let mut children = vec![Vec::<usize>::new()];
     let mut prefix = Vec::new();

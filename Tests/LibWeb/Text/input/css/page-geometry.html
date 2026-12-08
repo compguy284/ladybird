@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+test(() => {
+    const style = document.createElement("style");
+    document.head.appendChild(style);
+
+    const report = (label, css) => {
+        style.textContent = css;
+        println(`${label}:`);
+        println(`  first right ${internals.pageGeometry(true, false, false)}`);
+        println(`  left        ${internals.pageGeometry(false, true, false)}`);
+        println(`  right       ${internals.pageGeometry(false, false, false)}`);
+        println(`  blank right ${internals.pageGeometry(false, false, true)}`);
+    };
+
+    report("no @page rules", "");
+    report("size keyword and margin shorthand", "@page { size: A4; margin: 1in 2cm }");
+    report("landscape alone keeps the default size", "@page { size: landscape }");
+    report("size keyword with landscape", "@page { size: letter landscape }");
+    report("two lengths, then one", "@page { size: 5in 7in } @page :first { size: 300px }");
+    report("percentages and font-relative margins", "@page { size: 500px 1000px; margin: 10% 2em 5% 1rem }");
+    report("pseudo-classes outrank plain rules, in any order",
+        "@page :left { margin-left: 1px } @page :right { margin-right: 2px } @page :first { margin-top: 3px } @page :blank { margin-bottom: 4px } @page { margin: 0 }");
+    report(":first outranks :left and :right", "@page :first { margin-top: 1px } @page :right { margin-top: 2px }");
+    report("later rules win ties", "@page { margin-top: 1px } @page { margin-top: 2px }");
+    report("unlayered rules outrank layered ones", "@page { margin-top: 1px } @layer base { @page { margin-top: 2px } }");
+    report("named pages are not matched yet", "@page chapter { size: A3 } @page chapter, :first { margin-top: 5px }");
+    report("@media print applies only when printing", "@media print { @page { size: A5 } }");
+    internals.setMediaType("print");
+    report("@media print while printing", "@media print { @page { size: A5 } }");
+    internals.setMediaType("screen");
+
+    style.remove();
+});
+</script>

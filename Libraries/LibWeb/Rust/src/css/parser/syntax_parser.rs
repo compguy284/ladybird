@@ -484,6 +484,58 @@ impl PageSelectorList {
             selectors: parsed_selectors.into_boxed_slice(),
         }
     }
+
+    /// The highest specificity of the selectors that match a page, or none if none of them does. A rule without
+    /// selectors matches every page.
+    // https://drafts.csswg.org/css-page-3/#cascading-and-page-context
+    pub(crate) fn matching_specificity(&self, page: PageFacts) -> Option<PageSpecificity> {
+        if self.selectors.is_empty() {
+            return Some(PageSpecificity::default());
+        }
+        self.selectors
+            .iter()
+            .filter_map(|selector| {
+                // FIXME: Support named pages. Until the `page` property assigns them, every page is unnamed, and a
+                //        selector with a page type matches none.
+                if selector.name.is_some() {
+                    return None;
+                }
+                let mut specificity = PageSpecificity::default();
+                for pseudo_class in &selector.pseudo_classes {
+                    let (matches, count) = match pseudo_class {
+                        PagePseudoClass::Left => (page.is_left, &mut specificity.left_or_right),
+                        PagePseudoClass::Right => (!page.is_left, &mut specificity.left_or_right),
+                        PagePseudoClass::First => (page.is_first, &mut specificity.first_or_blank),
+                        PagePseudoClass::Blank => (page.is_blank, &mut specificity.first_or_blank),
+                    };
+                    if !matches {
+                        return None;
+                    }
+                    *count += 1;
+                }
+                Some(specificity)
+            })
+            .max()
+    }
+}
+
+/// What page selectors match against: the page's position in the document and whether it is blank.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(C)]
+pub struct PageFacts {
+    pub is_first: bool,
+    /// Whether this is a left page, rather than a right one.
+    pub is_left: bool,
+    pub is_blank: bool,
+}
+
+/// The specificity of a page selector, which compares by its page type, then :first and :blank, then :left and
+/// :right.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct PageSpecificity {
+    page_type: u32,
+    first_or_blank: u32,
+    left_or_right: u32,
 }
 
 fn parse_font_family_names(values: &[ComponentValue]) -> ParsedRulePrelude {

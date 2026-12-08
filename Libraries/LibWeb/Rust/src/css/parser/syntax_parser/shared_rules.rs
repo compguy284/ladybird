@@ -325,6 +325,13 @@ impl<'a> SharedRule<'a> {
         }
     }
 
+    pub(crate) fn page_selectors(self) -> Option<Arc<super::PageSelectorList>> {
+        match self.data {
+            SharedRuleData::Rule(sheet, index) => sheet.rule(index).page_selector_list().cloned(),
+            SharedRuleData::Declarations(_) => None,
+        }
+    }
+
     pub(crate) fn keyframe(self) -> Option<&'a KeyframeData> {
         let rule = self.parsed()?;
         rule.keyframe().map(|value| &**value)

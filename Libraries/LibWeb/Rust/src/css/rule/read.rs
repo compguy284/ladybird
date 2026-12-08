@@ -16,7 +16,7 @@ use crate::css::layer_names::LayerNames;
 use crate::css::media_list::MediaList;
 use crate::css::namespace_rule::NamespaceRuleData;
 use crate::css::parser::query_parser::MediaEnvironment;
-use crate::css::parser::syntax_parser::SharedRule;
+use crate::css::parser::syntax_parser::{PageSelectorList, SharedRule};
 use crate::css::property_rule::PropertyRuleData;
 use crate::css::scope_selectors::ScopeSelectors;
 use crate::css::selector_parser::RustParsedSelectorList;
@@ -260,6 +260,16 @@ impl<'a> RuleRef<'a> {
                 _ => None,
             },
             Self::Shared(rule, _) => rule.descriptors(),
+        }
+    }
+
+    pub(crate) fn page_selectors(self) -> Option<Arc<PageSelectorList>> {
+        match self {
+            Self::Materialized(rule) => match &rule.payload {
+                RulePayload::Page { selectors, .. } => Some(selectors.borrow().clone()),
+                _ => None,
+            },
+            Self::Shared(rule, _) => rule.page_selectors(),
         }
     }
 

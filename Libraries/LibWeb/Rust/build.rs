@@ -3535,6 +3535,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/css/scope_selectors.rs"),
             manifest_dir.join("src/css/media_list.rs"),
             manifest_dir.join("src/css/media_features.rs"),
+            manifest_dir.join("src/css/page_geometry.rs"),
             manifest_dir.join("src/css/inline_style_blocks.rs"),
             manifest_dir.join("src/css/counter_representation.rs"),
             manifest_dir.join("src/css/counter_style.rs"),

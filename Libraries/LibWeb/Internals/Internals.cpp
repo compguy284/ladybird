@@ -50,6 +50,7 @@
 #include <LibWeb/CSS/CustomPropertyData.h>
 #include <LibWeb/CSS/FontFace.h>
 #include <LibWeb/CSS/InstalledStyle.h>
+#include <LibWeb/CSS/PageGeometry.h>
 #include <LibWeb/CSS/PropertyID.h>
 #include <LibWeb/CSS/PseudoElement.h>
 #include <LibWeb/CSS/StyleComputer.h>
@@ -4042,6 +4043,15 @@ void Internals::set_preferred_color_scheme(Utf16String const& color_scheme)
 void Internals::set_media_type(Utf16String const& media_type)
 {
     page().set_media_type(media_type == "print"sv ? CSS::MediaType::Print : CSS::MediaType::Screen);
+}
+
+Utf16String Internals::page_geometry(bool is_first, bool is_left, bool is_blank)
+{
+    auto& document = window().associated_document();
+    document.update_style();
+    auto geometry = CSS::resolve_page_geometry(document, { .is_first = is_first, .is_left = is_left, .is_blank = is_blank }, CSS::default_page_geometry());
+    return Utf16String::formatted("{}x{}, margins {} {} {} {}", geometry.page_size.width(), geometry.page_size.height(),
+        geometry.margin_top, geometry.margin_right, geometry.margin_bottom, geometry.margin_left);
 }
 
 void Internals::set_page_focus(bool has_focus)

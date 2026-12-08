@@ -86,6 +86,7 @@ set(SOURCES
     CSS/MediaList.cpp
     CSS/MediaQueryList.cpp
     CSS/NumericType.cpp
+    CSS/PageGeometry.cpp
     CSS/Parser/ErrorReporter.cpp
     CSS/Parser/Helpers.cpp
     CSS/Parser/Parser.cpp

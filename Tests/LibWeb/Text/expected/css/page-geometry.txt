@@ -1,0 +1,65 @@
+no @page rules:
+  first right 816x1056, margins 37.796875 37.796875 37.796875 37.796875
+  left        816x1056, margins 37.796875 37.796875 37.796875 37.796875
+  right       816x1056, margins 37.796875 37.796875 37.796875 37.796875
+  blank right 816x1056, margins 37.796875 37.796875 37.796875 37.796875
+size keyword and margin shorthand:
+  first right 793.703125x1122.515625, margins 96 75.59375 96 75.59375
+  left        793.703125x1122.515625, margins 96 75.59375 96 75.59375
+  right       793.703125x1122.515625, margins 96 75.59375 96 75.59375
+  blank right 793.703125x1122.515625, margins 96 75.59375 96 75.59375
+landscape alone keeps the default size:
+  first right 1056x816, margins 37.796875 37.796875 37.796875 37.796875
+  left        1056x816, margins 37.796875 37.796875 37.796875 37.796875
+  right       1056x816, margins 37.796875 37.796875 37.796875 37.796875
+  blank right 1056x816, margins 37.796875 37.796875 37.796875 37.796875
+size keyword with landscape:
+  first right 1056x816, margins 37.796875 37.796875 37.796875 37.796875
+  left        1056x816, margins 37.796875 37.796875 37.796875 37.796875
+  right       1056x816, margins 37.796875 37.796875 37.796875 37.796875
+  blank right 1056x816, margins 37.796875 37.796875 37.796875 37.796875
+two lengths, then one:
+  first right 300x300, margins 37.796875 37.796875 37.796875 37.796875
+  left        480x672, margins 37.796875 37.796875 37.796875 37.796875
+  right       480x672, margins 37.796875 37.796875 37.796875 37.796875
+  blank right 480x672, margins 37.796875 37.796875 37.796875 37.796875
+percentages and font-relative margins:
+  first right 500x1000, margins 100 32 50 16
+  left        500x1000, margins 100 32 50 16
+  right       500x1000, margins 100 32 50 16
+  blank right 500x1000, margins 100 32 50 16
+pseudo-classes outrank plain rules, in any order:
+  first right 816x1056, margins 3 2 0 0
+  left        816x1056, margins 0 0 0 1
+  right       816x1056, margins 0 2 0 0
+  blank right 816x1056, margins 0 2 4 0
+:first outranks :left and :right:
+  first right 816x1056, margins 1 37.796875 37.796875 37.796875
+  left        816x1056, margins 37.796875 37.796875 37.796875 37.796875
+  right       816x1056, margins 2 37.796875 37.796875 37.796875
+  blank right 816x1056, margins 2 37.796875 37.796875 37.796875
+later rules win ties:
+  first right 816x1056, margins 2 37.796875 37.796875 37.796875
+  left        816x1056, margins 2 37.796875 37.796875 37.796875
+  right       816x1056, margins 2 37.796875 37.796875 37.796875
+  blank right 816x1056, margins 2 37.796875 37.796875 37.796875
+unlayered rules outrank layered ones:
+  first right 816x1056, margins 1 37.796875 37.796875 37.796875
+  left        816x1056, margins 1 37.796875 37.796875 37.796875
+  right       816x1056, margins 1 37.796875 37.796875 37.796875
+  blank right 816x1056, margins 1 37.796875 37.796875 37.796875
+named pages are not matched yet:
+  first right 816x1056, margins 5 37.796875 37.796875 37.796875
+  left        816x1056, margins 37.796875 37.796875 37.796875 37.796875
+  right       816x1056, margins 37.796875 37.796875 37.796875 37.796875
+  blank right 816x1056, margins 37.796875 37.796875 37.796875 37.796875
+@media print applies only when printing:
+  first right 816x1056, margins 37.796875 37.796875 37.796875 37.796875
+  left        816x1056, margins 37.796875 37.796875 37.796875 37.796875
+  right       816x1056, margins 37.796875 37.796875 37.796875 37.796875
+  blank right 816x1056, margins 37.796875 37.796875 37.796875 37.796875
+@media print while printing:
+  first right 559.375x793.703125, margins 37.796875 37.796875 37.796875 37.796875
+  left        559.375x793.703125, margins 37.796875 37.796875 37.796875 37.796875
+  right       559.375x793.703125, margins 37.796875 37.796875 37.796875 37.796875
+  blank right 559.375x793.703125, margins 37.796875 37.796875 37.796875 37.796875
