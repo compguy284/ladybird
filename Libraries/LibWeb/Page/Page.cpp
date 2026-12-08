@@ -20,6 +20,7 @@
 #include <LibIPC/Decoder.h>
 #include <LibIPC/Encoder.h>
 #include <LibWeb/Bindings/CSS.h>
+#include <LibWeb/CSS/PageGeometry.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/Compositor/CompositorHost.h>
@@ -54,6 +55,7 @@
 #include <LibWeb/MediaSession/ActiveMediaSessionTracker.h>
 #include <LibWeb/NotificationsAPI/Notification.h>
 #include <LibWeb/Page/Page.h>
+#include <LibWeb/Page/PrintLayout.h>
 #include <LibWeb/Page/RenderingStats.h>
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Painting/PaintFacts.h>
@@ -1510,6 +1512,33 @@ void Page::on_pending_dialog_closed()
         m_on_pending_dialog_closed->function()();
         m_on_pending_dialog_closed = nullptr;
     }
+}
+
+void Page::print_document()
+{
+    VERIFY(!m_has_pending_print_document);
+    m_has_pending_print_document = true;
+
+    String title;
+    Optional<ByteBuffer> pdf;
+    // FIXME: Print documents whose top-level traversable is in another process.
+    if (has_local_traversable()) {
+        if (auto document = local_traversable()->active_document()) {
+            title = document->title().to_utf8();
+            PrintLayout layout { *this, CSS::default_page_geometry() };
+            pdf = layout.render_to_pdf(title);
+        }
+    }
+    if (!pdf.has_value())
+        dbgln("Page: Could not print the document");
+
+    if (!m_client->page_did_produce_print_document(title, move(pdf)))
+        print_document_closed();
+}
+
+void Page::print_document_closed()
+{
+    m_has_pending_print_document = false;
 }
 
 void Page::did_request_color_picker(GC::Weak<HTML::HTMLInputElement> target, Color current_color)

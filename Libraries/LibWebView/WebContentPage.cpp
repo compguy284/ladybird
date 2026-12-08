@@ -1394,6 +1394,14 @@ void WebContentPage::did_cancel_screenshot(Compositing::ScreenshotRequestId requ
     Application::the().web_content_did_cancel_screenshot(client(), request_id);
 }
 
+void WebContentPage::did_produce_print_document(String title, Optional<Core::AnonymousBuffer> pdf)
+{
+    if (displays_tab())
+        view().did_receive_print_document({}, title, pdf);
+    else
+        async_print_document_closed();
+}
+
 void WebContentPage::did_get_internal_page_info(WebView::PageInfoType type, Optional<Core::AnonymousBuffer> info)
 {
     if (displays_tab())

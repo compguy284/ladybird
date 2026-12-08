@@ -6117,6 +6117,14 @@ void Document::remove_from_script_blocking_style_sheet_set(Element& element)
 void Document::run_the_printing_steps()
 {
     // 1. The user agent may display a message to the user or return (or both).
+    // NB: A page prints one document at a time, so it returns while the user still has the last one, which also keeps
+    //     a script that prints in a loop from printing over and over, and while it runs these steps, which keeps
+    //     beforeprint and afterprint from printing in the middle of them.
+    auto& page = this->page();
+    if (page.has_pending_print_document() || page.is_running_printing_steps())
+        return;
+    page.set_running_printing_steps(true);
+    ScopeGuard stop_running_printing_steps = [&page] { page.set_running_printing_steps(false); };
 
     // 2. If the active sandboxing flag set of document has the sandboxed modals flag set, then return.
     if (has_flag(active_sandboxing_flag_set(), HTML::SandboxingFlagSet::SandboxedModals))
@@ -6140,11 +6148,14 @@ void Document::run_the_printing_steps()
     //    any child navigable in it.
     fire_print_event(HTML::EventNames::beforeprint);
 
-    // FIXME: 4. The user agent should offer the user the opportunity to obtain a physical form (or the representation of
-    //           a physical form) of document. The user agent may wait for the user to either accept or decline before
-    //           returning; if so, the user agent must pause while the method is waiting. Even if the user agent doesn't
-    //           wait at this point, the user agent must use the state of the relevant documents as they are at this
-    //           point in the algorithm if and when it eventually creates the alternate form.
+    // 4. The user agent should offer the user the opportunity to obtain a physical form (or the representation of a
+    //    physical form) of document. The user agent may wait for the user to either accept or decline before
+    //    returning; if so, the user agent must pause while the method is waiting. Even if the user agent doesn't wait
+    //    at this point, the user agent must use the state of the relevant documents as they are at this point in the
+    //    algorithm if and when it eventually creates the alternate form.
+    // NB: The page prints its document to PDF now, which the user then saves or sends to a printer, so it doesn't wait.
+    // FIXME: Print only this document when it is not the top-level traversable's.
+    page.print_document();
 
     // 5. The user agent must fire an event named afterprint at the relevant global object of document, as well as any
     //    child navigables in it.

@@ -381,6 +381,15 @@ public:
     void dismiss_dialog(GC::Ref<GC::Function<void()>> on_dialog_closed);
     void accept_dialog(GC::Ref<GC::Function<void()>> on_dialog_closed);
 
+    // Prints the top-level document for the user and hands the result to the client, which tells the page once the
+    // user is done with it. A page prints one document at a time.
+    void print_document();
+    void print_document_closed();
+    bool has_pending_print_document() const { return m_has_pending_print_document; }
+    // Whether the printing steps of one of the page's documents are running, which makes more of them return early.
+    bool is_running_printing_steps() const { return m_is_running_printing_steps; }
+    void set_running_printing_steps(bool running) { m_is_running_printing_steps = running; }
+
     void add_unloading_canceled_check(Badge<HTML::CheckUnloadingCanceledState>, GC::Ref<HTML::CheckUnloadingCanceledState>);
     void remove_unloading_canceled_check(Badge<HTML::CheckUnloadingCanceledState>, GC::Ref<HTML::CheckUnloadingCanceledState>);
 
@@ -774,6 +783,9 @@ private:
     // The checks if unloading is canceled that are still running. They wait on tasks and dialogs that may never come
     // back, so this page keeps them alive until they finish, if need be by timing out.
     HashTable<GC::Ref<HTML::CheckUnloadingCanceledState>> m_unloading_canceled_checks;
+
+    bool m_has_pending_print_document { false };
+    bool m_is_running_printing_steps { false };
 
     PendingNonBlockingDialog m_pending_non_blocking_dialog { PendingNonBlockingDialog::None };
     GC::Weak<HTML::HTMLElement> m_pending_non_blocking_dialog_target;
@@ -1295,6 +1307,9 @@ public:
     virtual void page_did_change_accessibility_tree() { }
 
     virtual void page_did_cancel_screenshot(Compositing::ScreenshotRequestId) { }
+    // The PDF of a document the page printed, or none if it could not print it. A client that returns true calls
+    // Page::print_document_closed() once the user is done with it.
+    [[nodiscard]] virtual bool page_did_produce_print_document([[maybe_unused]] String const& title, [[maybe_unused]] Optional<ByteBuffer> pdf) { return false; }
 
     virtual void received_message_from_web_ui([[maybe_unused]] Utf16String const& name, [[maybe_unused]] JsonValue data) { }
 

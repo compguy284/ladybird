@@ -6165,6 +6165,29 @@ void ViewImplementation::did_receive_screenshot(Badge<ViewImplementation>, Gfx::
     m_pending_screenshot = nullptr;
 }
 
+void ViewImplementation::print()
+{
+    page().async_print_document();
+}
+
+void ViewImplementation::print_document_closed()
+{
+    page().async_print_document_closed();
+}
+
+void ViewImplementation::did_receive_print_document(Badge<WebContentPage>, String const& title, Optional<Core::AnonymousBuffer> const& pdf)
+{
+    if (!on_print_document) {
+        print_document_closed();
+        return;
+    }
+
+    Optional<ReadonlyBytes> bytes;
+    if (pdf.has_value())
+        bytes = pdf->bytes();
+    on_print_document(title, bytes);
+}
+
 NonnullRefPtr<Core::Promise<String>> ViewImplementation::request_internal_page_info(PageInfoType type)
 {
     auto promise = Core::Promise<String>::construct();

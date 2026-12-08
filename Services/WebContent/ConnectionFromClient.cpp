@@ -2804,6 +2804,30 @@ void ConnectionFromClient::screenshot_finished(Web::PageId page_id, Compositing:
         page->page().screenshot_finished(request_id);
 }
 
+// The user asked to print the page.
+void ConnectionFromClient::print_document(Web::PageId page_id)
+{
+    auto page = this->page(page_id);
+    if (!page.has_value() || !page->page().has_local_traversable())
+        return;
+
+    auto document = page->page().local_traversable()->active_document();
+    if (!document)
+        return;
+
+    // NB: The printing steps fire events at the document's global object, so they run in a task of its event loop.
+    Web::HTML::queue_global_task(Web::HTML::Task::Source::UserInteraction, Web::HTML::relevant_settings_object(*document), GC::create_function(GC::Heap::the(), GC::captures(document), [](auto& document) {
+        if (document->is_fully_active())
+            document->run_the_printing_steps();
+    }));
+}
+
+void ConnectionFromClient::print_document_closed(Web::PageId page_id)
+{
+    if (auto page = this->page(page_id); page.has_value())
+        page->page().print_document_closed();
+}
+
 static void append_page_text(Web::Page& page, StringBuilder& builder)
 {
     auto document = page.local_traversable()->active_document();

@@ -716,6 +716,12 @@ public:
     NonnullRefPtr<Core::Promise<LexicalPath>> take_dom_node_screenshot(Web::UniqueNodeID);
     virtual void did_receive_screenshot(Badge<ViewImplementation>, Gfx::ShareableBitmap const&);
 
+    // Asks the page to print its document, which comes back through on_print_document.
+    void print();
+    // Tells the page the user is done with the document it printed, which lets it print another.
+    void print_document_closed();
+    void did_receive_print_document(Badge<WebContentPage>, String const& title, Optional<Core::AnonymousBuffer> const& pdf);
+
     NonnullRefPtr<Core::Promise<String>> request_internal_page_info(PageInfoType);
     void did_receive_internal_page_info(Badge<WebContentPage>, PageInfoType, Optional<Core::AnonymousBuffer> const&);
 
@@ -772,6 +778,9 @@ public:
     Function<void()> on_request_accept_dialog;
     Function<void()> on_request_website_issue_report;
     Function<void()> on_request_screenshot;
+    // The PDF of a document the page printed, or none if it could not print it, whose bytes last only for the call. The
+    // handler calls print_document_closed() once the user is done with it; without a handler, the document is dropped.
+    Function<void(String const& title, Optional<ReadonlyBytes> pdf)> on_print_document;
     Function<void()> on_request_dismiss_dialog;
     Function<void(JsonObject)> on_received_dom_tree;
     Function<void(DOMNodeProperties)> on_received_dom_node_properties;

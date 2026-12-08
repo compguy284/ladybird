@@ -2840,6 +2840,21 @@ void PageClient::send_dom_mutation(Web::DOM::Node const& target, WebView::Mutati
     schedule_accessibility_tree_update();
 }
 
+bool PageClient::page_did_produce_print_document(String const& title, Optional<ByteBuffer> pdf)
+{
+    Optional<Core::AnonymousBuffer> buffer;
+    if (pdf.has_value()) {
+        if (auto buffer_or_error = Core::AnonymousBuffer::create_with_size(pdf->size()); !buffer_or_error.is_error()) {
+            buffer = buffer_or_error.release_value();
+            pdf->bytes().copy_to({ buffer->data<u8>(), buffer->size() });
+        } else {
+            dbgln("PageClient: Could not share a printed document of {} bytes: {}", pdf->size(), buffer_or_error.error());
+        }
+    }
+    client().async_did_produce_print_document(m_id, title, move(buffer));
+    return true;
+}
+
 WebDriverConnection& PageClient::ensure_webdriver_session()
 {
     if (!m_webdriver)
