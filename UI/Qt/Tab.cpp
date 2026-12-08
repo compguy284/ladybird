@@ -70,6 +70,13 @@
 #include <QPainterPath>
 #include <QPixmap>
 #include <QPushButton>
+#ifdef LADYBIRD_QT_HAVE_PRINT_SUPPORT
+#    include <QPageRanges>
+#    include <QPrintDialog>
+#    include <QPrintEngine>
+#    include <QPrinter>
+#    include <QProcess>
+#endif
 #include <QRegularExpression>
 #include <QResizeEvent>
 #include <QSaveFile>
@@ -261,6 +268,132 @@ Tab::Tab(BrowserWindow* window, DeferredTab deferred_tab)
 {
     create_tab_shell();
 }
+
+void Tab::print_previewed_document(QString const& preview)
+{
+    QFile file { preview };
+    if (!file.open(QIODevice::ReadOnly)) {
+        show_print_error(this, QString("The printed page could not be read from %1: %2").arg(preview, file.errorString()));
+        return;
+    }
+    auto pdf = file.readAll();
+
+#ifdef LADYBIRD_QT_HAVE_PRINT_SUPPORT
+    // NB: CUPS prints PDF documents as they are, which lp sends it, rather than as Qt would draw them.
+    if (auto lp = QStandardPaths::findExecutable("lp"); !lp.isEmpty()) {
+        offer_to_send_printed_document_to_printer(preview, lp, pdf);
+        return;
+    }
+#endif
+
+    offer_to_save_printed_document(QFileInfo(preview).fileName(), AK::move(pdf));
+}
+
+#ifdef LADYBIRD_QT_HAVE_PRINT_SUPPORT
+// The number of pages of a PDF document that the compositor wrote, each of which is an object of the type /Page.
+static int printed_page_count(QByteArray const& pdf)
+{
+    static QRegularExpression const page_object { R"(/Type\s*/Page(?![A-Za-z]))" };
+    int count = 0;
+    for (auto it = page_object.globalMatch(pdf); it.hasNext(); it.next())
+        ++count;
+    return count;
+}
+
+// The key of the print engine property that holds the CUPS options the print dialog set, such as those of the
+// printer's properties, the page set and the number of pages per sheet, as names alternating with values.
+// NB: Qt declares it as PPK_CupsOptions in a private header only.
+static constexpr auto print_engine_cups_options_key = QPrintEngine::PrintEnginePropertyKey(0xfe00);
+
+// The arguments to lp that send a PDF document to the printer the user chose in the print dialog, with the options
+// they chose.
+static QStringList lp_arguments(QPrinter& printer, QString const& title, QString const& path)
+{
+    QStringList arguments;
+    if (!printer.printerName().isEmpty())
+        arguments << "-d" << printer.printerName();
+    arguments << "-t" << title;
+    if (auto copies = printer.copyCount(); copies > 1) {
+        arguments << "-n" << QString::number(copies);
+        arguments << "-o" << (printer.collateCopies() ? "collate=true" : "collate=false");
+    }
+    if (printer.printRange() == QPrinter::PageRange && !printer.pageRanges().isEmpty())
+        arguments << "-P" << printer.pageRanges().toString();
+    switch (printer.duplex()) {
+    case QPrinter::DuplexNone:
+        arguments << "-o" << "sides=one-sided";
+        break;
+    case QPrinter::DuplexLongSide:
+        arguments << "-o" << "sides=two-sided-long-edge";
+        break;
+    case QPrinter::DuplexShortSide:
+        arguments << "-o" << "sides=two-sided-short-edge";
+        break;
+    case QPrinter::DuplexAuto:
+        break;
+    }
+    if (printer.colorMode() == QPrinter::GrayScale)
+        arguments << "-o" << "print-color-mode=monochrome";
+    if (printer.pageOrder() == QPrinter::LastPageFirst)
+        arguments << "-o" << "outputorder=reverse";
+    if (auto* engine = printer.printEngine()) {
+        auto options = engine->property(print_engine_cups_options_key).toStringList();
+        for (qsizetype i = 0; i + 1 < options.size(); i += 2)
+            arguments << "-o" << QString("%1=%2").arg(options[i], options[i + 1]);
+    }
+    arguments << "--" << path;
+    return arguments;
+}
+
+void Tab::offer_to_send_printed_document_to_printer(QString const& preview, QString const& lp, QByteArray pdf)
+{
+    auto title = QFileInfo(preview).completeBaseName();
+    auto* printer = new QPrinter;
+    printer->setDocName(title);
+
+    auto* dialog = new QPrintDialog(printer, this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    // NB: The dialog does not own the printer it sets up, which lives as long as it does.
+    QObject::connect(dialog, &QObject::destroyed, [printer] { delete printer; });
+    dialog->setWindowTitle("Print");
+    dialog->setOptions(QAbstractPrintDialog::PrintToFile | QAbstractPrintDialog::PrintPageRange | QAbstractPrintDialog::PrintCollateCopies | QAbstractPrintDialog::PrintShowPageSize);
+    dialog->setMinMax(1, max(printed_page_count(pdf), 1));
+
+    QObject::connect(dialog, &QDialog::finished, this, [this, printer, preview, lp, title, pdf = AK::move(pdf)](int result) {
+        if (result != QDialog::Accepted)
+            return;
+
+        // The user prints to a file, which is the document itself.
+        if (printer->outputFormat() == QPrinter::PdfFormat && !printer->outputFileName().isEmpty()) {
+            auto path = printer->outputFileName();
+            QSaveFile file { path };
+            if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate) || file.write(pdf) != pdf.size() || !file.commit())
+                show_print_error(this, QString("The PDF could not be saved to %1: %2").arg(path, file.errorString()));
+            return;
+        }
+
+        auto* process = new QProcess(this);
+        process->setProcessChannelMode(QProcess::MergedChannels);
+        auto printer_name = printer->printerName();
+        QObject::connect(process, &QProcess::finished, this, [this, process, printer_name](int exit_code, QProcess::ExitStatus exit_status) {
+            process->deleteLater();
+            if (exit_status == QProcess::NormalExit && exit_code == 0)
+                return;
+            auto output = QString::fromLocal8Bit(process->readAll()).trimmed();
+            show_print_error(this, QString("The page could not be sent to %1: %2").arg(printer_name.isEmpty() ? "the printer" : printer_name, output.isEmpty() ? "lp failed" : output));
+        });
+        QObject::connect(process, &QProcess::errorOccurred, this, [this, process](QProcess::ProcessError error) {
+            if (error != QProcess::FailedToStart)
+                return;
+            process->deleteLater();
+            show_print_error(this, QString("The page could not be sent to the printer: %1").arg(process->errorString()));
+        });
+        process->start(lp, lp_arguments(*printer, title, preview));
+    });
+
+    dialog->open();
+}
+#endif
 
 void Tab::offer_to_save_printed_document(QString const& file_name, QByteArray pdf)
 {
@@ -519,8 +652,7 @@ void Tab::initialize(Optional<u64> hub_view_id)
     };
 
     // A printed page opens in a tab of its own, in which the PDF viewer shows the user what it looks like and offers
-    // to save it. Printing the preview offers to save the document it shows.
-    // FIXME: Offer to send the document to a printer.
+    // to save it. Printing the preview sends the document it shows to a printer.
     view().on_print_document = [this](String const& title, Optional<Core::AnonymousBuffer> const& pdf) {
         view().print_document_closed();
         if (!pdf.has_value()) {
@@ -530,12 +662,7 @@ void Tab::initialize(Optional<u64> hub_view_id)
 
         // NB: The viewer prints the preview again, which is no more than the document it shows.
         if (auto preview = print_preview_path(view().url()); !preview.isEmpty()) {
-            QFile file { preview };
-            if (!file.open(QIODevice::ReadOnly)) {
-                show_print_error(this, QString("The printed page could not be read from %1: %2").arg(preview, file.errorString()));
-                return;
-            }
-            offer_to_save_printed_document(QFileInfo(preview).fileName(), file.readAll());
+            print_previewed_document(preview);
             return;
         }
 

@@ -251,6 +251,12 @@ private:
     WebContentView* m_view { nullptr };
     FindInPageWidget* m_find_in_page { nullptr };
     Optional<WakeLock::DisplaySleepInhibitor> m_screen_display_sleep_inhibitor;
+    // Sends the printed page that a preview shows to the printer the user chooses, or offers to save it where it cannot.
+    void print_previewed_document(QString const& preview);
+#ifdef LADYBIRD_QT_HAVE_PRINT_SUPPORT
+    // Asks the user which printer to send a printed page to, and how, and sends it there with lp.
+    void offer_to_send_printed_document_to_printer(QString const& preview, QString const& lp, QByteArray pdf);
+#endif
     // Asks the user where to save a printed page, suggesting the file name, and saves it there.
     void offer_to_save_printed_document(QString const& file_name, QByteArray pdf);
 

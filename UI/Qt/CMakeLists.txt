@@ -95,6 +95,11 @@ endif()
 target_link_libraries(ladybird_impl PUBLIC Qt::Core Qt::Gui Qt::Widgets)
 target_link_libraries(ladybird_impl PRIVATE LibDatabase LibFileSystem LibUnicode)
 
+if (TARGET Qt6::PrintSupport)
+    target_link_libraries(ladybird_impl PRIVATE Qt::PrintSupport)
+    target_compile_definitions(ladybird_impl PRIVATE LADYBIRD_QT_HAVE_PRINT_SUPPORT=1)
+endif()
+
 if (TARGET Qt6::Positioning)
     target_sources(ladybird_impl PRIVATE GeolocationProviderQt.cpp GeolocationProviderQt.h)
     target_link_libraries(ladybird_impl PUBLIC Qt::Positioning)

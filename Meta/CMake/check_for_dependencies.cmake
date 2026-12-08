@@ -227,4 +227,9 @@ if (ENABLE_GUI_TARGETS AND NOT ANDROID)
     else()
         find_package(Qt6 6.10 REQUIRED COMPONENTS ${LADYBIRD_QT_COMPONENTS})
     endif()
+
+    # The browser sends printed pages to printers through CUPS, with Qt's print dialog, where it is available.
+    if (LINUX)
+        find_package(Qt6 6.10 QUIET OPTIONAL_COMPONENTS PrintSupport)
+    endif()
 endif()
