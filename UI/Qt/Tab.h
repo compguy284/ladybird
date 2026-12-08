@@ -251,6 +251,9 @@ private:
     WebContentView* m_view { nullptr };
     FindInPageWidget* m_find_in_page { nullptr };
     Optional<WakeLock::DisplaySleepInhibitor> m_screen_display_sleep_inhibitor;
+    // Asks the user where to save a printed page, suggesting the file name, and saves it there.
+    void offer_to_save_printed_document(QString const& file_name, QByteArray pdf);
+
     BrowserWindow* m_window { nullptr };
     QString m_title;
     Optional<QString> m_fixed_title;

@@ -51,8 +51,11 @@
 #include <QCursor>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QDir>
 #include <QDynamicPropertyChangeEvent>
+#include <QFile>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QFont>
 #include <QFontMetrics>
 #include <QHBoxLayout>
@@ -71,6 +74,7 @@
 #include <QResizeEvent>
 #include <QSaveFile>
 #include <QStandardPaths>
+#include <QTemporaryDir>
 #include <QTimeEdit>
 #include <QTimer>
 #include <QToolButton>
@@ -128,6 +132,45 @@ static void show_print_error(QWidget* parent, QString const& text)
     auto* message_box = new QMessageBox(QMessageBox::Warning, "Print", text, QMessageBox::Ok, parent);
     message_box->setAttribute(Qt::WA_DeleteOnClose);
     message_box->open();
+}
+
+// The directory that printed pages are previewed from, each in a directory of its own so that it keeps its name, which
+// the browser removes as it exits.
+static QTemporaryDir& print_previews_directory()
+{
+    static QTemporaryDir directory { QDir(QDir::tempPath()).filePath("ladybird-print-XXXXXX") };
+    return directory;
+}
+
+// Writes a printed page to a new file in the directory of previews, and answers its path.
+static ErrorOr<QString, String> write_print_preview(QString const& file_name, ReadonlyBytes pdf)
+{
+    auto& previews = print_previews_directory();
+    if (!previews.isValid())
+        return ak_string_from_qstring(previews.errorString());
+
+    static u64 next_preview_id = 0;
+    auto directory = QDir(previews.path()).filePath(QString::number(++next_preview_id));
+    if (!QDir().mkpath(directory))
+        return MUST(String::formatted("Could not create {}", ak_string_from_qstring(directory)));
+
+    auto path = QDir(directory).filePath(file_name);
+    QSaveFile file { path };
+    auto size = static_cast<qint64>(pdf.size());
+    if (!file.open(QIODevice::WriteOnly) || file.write(reinterpret_cast<char const*>(pdf.data()), size) != size || !file.commit())
+        return ak_string_from_qstring(file.errorString());
+    return path;
+}
+
+// The path of the printed page that a URL previews, or none for any other URL.
+static QString print_preview_path(URL::URL const& url)
+{
+    auto& previews = print_previews_directory();
+    if (!previews.isValid() || url.scheme() != "file"sv)
+        return {};
+    auto path = QFileInfo(qstring_from_ak_string(url.file_path())).absoluteFilePath();
+    auto directory = QDir(previews.path()).absolutePath() + '/';
+    return path.startsWith(directory) && QFileInfo::exists(path) ? path : QString {};
 }
 
 // How long a tab that was not loaded keeps its favicon shrunk while it waits for its first load to start.
@@ -217,6 +260,27 @@ Tab::Tab(BrowserWindow* window, DeferredTab deferred_tab)
     , m_deferred_tab(AK::move(deferred_tab))
 {
     create_tab_shell();
+}
+
+void Tab::offer_to_save_printed_document(QString const& file_name, QByteArray pdf)
+{
+    auto directory = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
+    auto* dialog = new QFileDialog(this, "Save as PDF", QDir(directory).filePath(file_name), "PDF documents (*.pdf)");
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setAcceptMode(QFileDialog::AcceptSave);
+    dialog->setDefaultSuffix("pdf");
+
+    QObject::connect(dialog, &QDialog::finished, this, [this, dialog = QPointer<QFileDialog> { dialog }, pdf = AK::move(pdf)](int result) {
+        if (!dialog || result != QDialog::Accepted || dialog->selectedFiles().isEmpty())
+            return;
+
+        auto path = dialog->selectedFiles().first();
+        QSaveFile file { path };
+        if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate) || file.write(pdf) != pdf.size() || !file.commit())
+            show_print_error(this, QString("The PDF could not be saved to %1: %2").arg(path, file.errorString()));
+    });
+
+    dialog->open();
 }
 
 void Tab::create_tab_shell()
@@ -454,34 +518,38 @@ void Tab::initialize(Optional<u64> hub_view_id)
         return m_javascript_dialogs_shown_by_document++ > 0 ? JavaScriptDialog::OfferToBlockFurtherDialogs::Yes : JavaScriptDialog::OfferToBlockFurtherDialogs::No;
     };
 
-    // FIXME: Offer to send the document to a printer, and show the user what it looks like first.
+    // A printed page opens in a tab of its own, in which the PDF viewer shows the user what it looks like and offers
+    // to save it. Printing the preview offers to save the document it shows.
+    // FIXME: Offer to send the document to a printer.
     view().on_print_document = [this](String const& title, Optional<Core::AnonymousBuffer> const& pdf) {
+        view().print_document_closed();
         if (!pdf.has_value()) {
-            view().print_document_closed();
             show_print_error(this, "This page could not be printed.");
             return;
         }
 
-        auto directory = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
-        auto* dialog = new QFileDialog(this, "Save as PDF", QDir(directory).filePath(printed_document_file_name(title)), "PDF documents (*.pdf)");
-        dialog->setAttribute(Qt::WA_DeleteOnClose);
-        dialog->setAcceptMode(QFileDialog::AcceptSave);
-        dialog->setDefaultSuffix("pdf");
-
-        QObject::connect(dialog, &QDialog::finished, this, [this, dialog = QPointer<QFileDialog> { dialog }, pdf = *pdf](int result) {
-            view().print_document_closed();
-            if (!dialog || result != QDialog::Accepted || dialog->selectedFiles().isEmpty())
+        // NB: The viewer prints the preview again, which is no more than the document it shows.
+        if (auto preview = print_preview_path(view().url()); !preview.isEmpty()) {
+            QFile file { preview };
+            if (!file.open(QIODevice::ReadOnly)) {
+                show_print_error(this, QString("The printed page could not be read from %1: %2").arg(preview, file.errorString()));
                 return;
+            }
+            offer_to_save_printed_document(QFileInfo(preview).fileName(), file.readAll());
+            return;
+        }
 
-            auto path = dialog->selectedFiles().first();
-            QSaveFile file { path };
-            auto bytes = pdf.bytes();
-            auto size = static_cast<qint64>(bytes.size());
-            if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate) || file.write(reinterpret_cast<char const*>(bytes.data()), size) != size || !file.commit())
-                show_print_error(this, QString("The PDF could not be saved to %1: %2").arg(path, file.errorString()));
-        });
-
-        dialog->open();
+        auto path = write_print_preview(printed_document_file_name(title), pdf->bytes());
+        if (path.is_error()) {
+            show_print_error(this, QString("The printed page could not be shown: %1").arg(qstring_from_ak_string(path.error())));
+            return;
+        }
+        auto url = URL::create_with_file_scheme(ak_byte_string_from_qstring(path.value()));
+        if (!url.has_value()) {
+            show_print_error(this, "The printed page could not be shown.");
+            return;
+        }
+        m_window->new_tab_from_url(*url, Web::HTML::ActivateTab::Yes, BrowserWindow::TabLocation::after_tab(*this));
     };
 
     view().on_request_alert = [this, javascript_dialog_title, offer_to_block_further_dialogs](auto const& message) {
