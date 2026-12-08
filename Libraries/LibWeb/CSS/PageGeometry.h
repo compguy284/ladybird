@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <LibGC/HoldsNoCellEdges.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 #include <LibWebCommon/PixelUnits.h>
@@ -45,3 +46,5 @@ WEB_API PageGeometry default_page_geometry();
 WEB_API PageGeometry resolve_page_geometry(DOM::Document const&, PageFacts, PageGeometry const& user_agent_geometry);
 
 }
+
+GC_UNTRACED_CAPTURE(Web::CSS::PageGeometry);

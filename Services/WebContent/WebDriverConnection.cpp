@@ -8,6 +8,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/Base64.h>
 #include <AK/JsonArray.h>
 #include <AK/JsonObject.h>
 #include <AK/JsonValue.h>
@@ -68,6 +69,7 @@
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/Loader/FileRequest.h>
 #include <LibWeb/Page/Page.h>
+#include <LibWeb/Page/PrintLayout.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/Platform/Timer.h>
 #include <LibWeb/UIEvents/EventNames.h>
@@ -398,7 +400,7 @@ void WebDriverConnection::run_command(u64 command_id, Optional<Web::HTML::CrossP
         if (name == "take_element_screenshot"sv)
             return asynchronous(take_element_screenshot(argument(0), screenshot_request_id));
         if (name == "print_page"sv)
-            return synchronous(print_page(move(payload)));
+            return asynchronous(print_page(move(payload)));
         if (name == "ensure_top_level_browsing_context_is_open"sv)
             return synchronous(ensure_top_level_browsing_context_is_open());
         if (name == "wait_for_navigation"sv)
@@ -2642,11 +2644,270 @@ Web::WebDriver::Response WebDriverConnection::take_element_screenshot(String ele
     return JsonValue {};
 }
 
+// https://w3c.github.io/webdriver/#dfn-getting-a-property-with-default
+template<typename PropertyType>
+static ErrorOr<PropertyType, Web::WebDriver::Error> get_property_with_default(JsonObject const& object, StringView name, PropertyType default_value)
+{
+    if (!object.has(name))
+        return default_value;
+    return Web::WebDriver::get_property<PropertyType>(object, name);
+}
+
+// https://w3c.github.io/webdriver/#dfn-parse-as-an-integer
+// NB: An integer too large for a size_t is the largest one, as no document has as many pages.
+static ErrorOr<size_t, Web::WebDriver::Error> parse_as_an_integer(StringView input)
+{
+    // 1. Let stripped be the result of stripping all leading and trailing whitespace characters from input.
+    auto stripped = input.trim_whitespace();
+
+    // 2. If stripped has zero length, return error with status invalid argument.
+    // 3. If stripped has any characters that are not between U+0030 DIGIT ZERO and U+0039 DIGIT NINE (i.e. 0 - 9)
+    //    inclusive, return error with status invalid argument.
+    if (stripped.is_empty() || !all_of(stripped, is_ascii_digit))
+        return Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::InvalidArgument, MUST(String::formatted("Page range '{}' is not an integer", input)));
+
+    // 4. Let output be the result of calling parseInt with string stripped and radix 10.
+    // 5. Return success with data output.
+    return stripped.to_number<size_t>().value_or(NumericLimits<size_t>::max());
+}
+
+// https://w3c.github.io/webdriver/#dfn-parse-a-page-range
+// NB: The pages are the inclusive ranges of their one-based indices, rather than each of those indices.
+static ErrorOr<Vector<Array<size_t, 2>>, Web::WebDriver::Error> parse_a_page_range(JsonArray const& page_ranges, size_t total_pages)
+{
+    // 1. Let pages be an empty Set.
+    Vector<Array<size_t, 2>> pages;
+
+    // 2. For each range in pageRanges, run the following steps:
+    for (auto const& range : page_ranges.values()) {
+        // 1. If range is not either a Number or a String, return error with error code invalid argument.
+        if (!range.is_number() && !range.is_string())
+            return Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::InvalidArgument, "Page range is not a Number or a String"sv);
+
+        // 2. If range is a Number:
+        if (range.is_number()) {
+            // 1. If range is not an integer or is less than 0, return error with error code invalid argument.
+            auto number = range.get_double_with_precision_loss().value();
+            if (number < 0 || trunc(number) != number)
+                return Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::InvalidArgument, "Page range is not a non-negative integer"sv);
+
+            // 2. Append range to pages.
+            auto page = number >= static_cast<double>(NumericLimits<size_t>::max()) ? NumericLimits<size_t>::max() : static_cast<size_t>(number);
+            pages.append({ page, page });
+            continue;
+        }
+
+        // Otherwise:
+        // 1. Let rangeParts be the result of splitting range on a "-" character.
+        auto range_parts = range.as_string().bytes_as_string_view().split_view('-', SplitBehavior::KeepEmpty);
+
+        // 2. If rangeParts has fewer than 1 or more than 2 elements, return error with error code invalid argument.
+        if (range_parts.is_empty() || range_parts.size() > 2)
+            return Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::InvalidArgument, MUST(String::formatted("Page range '{}' is not a page or a range of pages", range.as_string())));
+
+        // 3. If rangeParts has one element, append the result of trying to parse as an integer the first element of
+        //    rangeParts to pages.
+        if (range_parts.size() == 1) {
+            auto page = TRY(parse_as_an_integer(range_parts[0]));
+            pages.append({ page, page });
+            continue;
+        }
+
+        // Otherwise:
+        // https://w3c.github.io/webdriver/#dfn-equivalent-to-an-empty-string
+        auto is_equivalent_to_an_empty_string = [](StringView string) { return string.trim_whitespace().is_empty(); };
+
+        // 1. If the first element of rangeParts is equivalent to an empty string, let lowerBound be 1. Otherwise, let
+        //    lowerBound be the result of trying to parse as an integer the first element of rangeParts.
+        auto lower_bound = is_equivalent_to_an_empty_string(range_parts[0]) ? 1 : TRY(parse_as_an_integer(range_parts[0]));
+
+        // 2. If the second element of rangeParts is equivalent to an empty string, let upperBound be totalPages.
+        //    Otherwise, let upperBound be the result of trying to parse as an integer the second element of rangeParts.
+        auto upper_bound = is_equivalent_to_an_empty_string(range_parts[1]) ? total_pages : TRY(parse_as_an_integer(range_parts[1]));
+
+        // 3. If lowerBound is greater than upperBound, return error with error code invalid argument.
+        if (lower_bound > upper_bound)
+            return Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::InvalidArgument, MUST(String::formatted("Page range '{}' ends before it starts", range.as_string())));
+
+        // 4. Append all integers in the inclusive range lowerBound to upperBound to pages.
+        pages.append({ lower_bound, upper_bound });
+    }
+
+    // 3. Return success with data pages.
+    return pages;
+}
+
+// The number of CSS pixels in a centimeter.
+static constexpr double css_pixels_per_centimeter = 96 / 2.54;
+
 // 18.1 Print Page, https://w3c.github.io/webdriver/#dfn-print-page
 Web::WebDriver::Response WebDriverConnection::print_page(JsonValue payload)
 {
-    dbgln("FIXME: WebDriverConnection::print_page({})", payload);
-    return Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::UnsupportedOperation, "Print not implemented"sv);
+    // 1. If session's current top-level browsing context is no longer open, return error with error code no such window.
+    TRY(ensure_current_top_level_browsing_context_is_open());
+
+    // 2. Try to handle any user prompts with session.
+    handle_any_user_prompts(GC::create_function(GC::Heap::the(), GC::captures(make_weak_ptr(), payload), [](auto& connection, auto& payload) {
+        if (!connection)
+            return;
+        if (!payload.is_object()) {
+            connection->driver_execution_complete(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::InvalidArgument, "Payload is not a JSON object"sv));
+            return;
+        }
+        auto const& parameters = payload.as_object();
+        auto invalid_argument = [&](StringView message) {
+            connection->driver_execution_complete(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::InvalidArgument, message));
+        };
+
+        // 3. Let orientation be the result of getting a property with default named "orientation" and with default
+        //    "portrait" from parameters.
+        auto orientation = WEBDRIVER_TRY(get_property_with_default(parameters, "orientation"sv, "portrait"_string));
+
+        // 4. If orientation is not a String or does not have one of the values "landscape" or "portrait", return
+        //    error with error code invalid argument.
+        if (orientation != "landscape"sv && orientation != "portrait"sv)
+            return invalid_argument("Orientation is neither 'landscape' nor 'portrait'"sv);
+
+        // 5. Let scale be the result of getting a property with default named "scale" and with default 1 from
+        //    parameters.
+        auto scale = WEBDRIVER_TRY(get_property_with_default(parameters, "scale"sv, 1.0));
+
+        // 6. If scale is not a Number, or is less than 0.1 or greater than 2 return error with error code invalid
+        //    argument.
+        if (scale < 0.1 || scale > 2)
+            return invalid_argument("Scale is not between 0.1 and 2"sv);
+
+        // 7. Let background be the result of getting a property with default named "background" and with default
+        //    false from parameters.
+        // 8. If background is not a Boolean return error with error code invalid argument.
+        // FIXME: Suppress the output of background images where background is false.
+        [[maybe_unused]] auto background = WEBDRIVER_TRY(get_property_with_default(parameters, "background"sv, false));
+
+        // 9. Let page be the result of getting a property with default named "page" and with a default of an empty
+        //    Object from parameters.
+        static JsonObject const empty_object;
+        auto const& page = *WEBDRIVER_TRY(get_property_with_default(parameters, "page"sv, &empty_object));
+
+        // 10. Let pageWidth be the result of getting a property with default named "width" and with a default of
+        //     21.59 from page.
+        auto page_width = WEBDRIVER_TRY(get_property_with_default(page, "width"sv, 21.59));
+
+        // 11. Let pageHeight be the result of getting a property with default named "height" and with a default of
+        //     27.94 from page.
+        auto page_height = WEBDRIVER_TRY(get_property_with_default(page, "height"sv, 27.94));
+
+        // 12. If either of pageWidth or pageHeight is not a Number, or is less than (2.54 / 72), return error with
+        //     error code invalid argument.
+        if (page_width < 2.54 / 72 || page_height < 2.54 / 72)
+            return invalid_argument("Page is smaller than a point"sv);
+
+        // 13. Let margin be the result of getting a property with default named "margin" and with a default of an
+        //     empty Object from parameters.
+        auto const& margin = *WEBDRIVER_TRY(get_property_with_default(parameters, "margin"sv, &empty_object));
+
+        // 14. Let marginTop be the result of getting a property with default named "top" and with a default of 1
+        //     from margin.
+        auto margin_top = WEBDRIVER_TRY(get_property_with_default(margin, "top"sv, 1.0));
+
+        // 15. Let marginBottom be the result of getting a property with default named "bottom" and with a default of
+        //     1 from margin.
+        auto margin_bottom = WEBDRIVER_TRY(get_property_with_default(margin, "bottom"sv, 1.0));
+
+        // 16. Let marginLeft be the result of getting a property with default named "left" and with a default of 1
+        //     from margin.
+        auto margin_left = WEBDRIVER_TRY(get_property_with_default(margin, "left"sv, 1.0));
+
+        // 17. Let marginRight be the result of getting a property with default named "right" and with a default of 1
+        //     from margin.
+        auto margin_right = WEBDRIVER_TRY(get_property_with_default(margin, "right"sv, 1.0));
+
+        // 18. If any of marginTop, marginBottom, marginLeft, or marginRight is not a Number, or is less then 0,
+        //     return error with error code invalid argument.
+        if (margin_top < 0 || margin_bottom < 0 || margin_left < 0 || margin_right < 0)
+            return invalid_argument("Margin is negative"sv);
+
+        // 19. Let shrinkToFit be the result of getting a property with default named "shrinkToFit" and with default
+        //     true from parameters.
+        // 20. If shrinkToFit is not a Boolean return error with error code invalid argument.
+        auto shrink_to_fit = WEBDRIVER_TRY(get_property_with_default(parameters, "shrinkToFit"sv, true));
+
+        // 21. Let pageRanges be the result of getting a property with default named "pageRanges" from parameters
+        //     with default of an empty Array.
+        // 22. If pageRanges is not an Array return error with error code invalid argument.
+        static JsonArray const empty_array;
+        auto const& page_ranges = *WEBDRIVER_TRY(get_property_with_default(parameters, "pageRanges"sv, &empty_array));
+
+        // NB: The page and its margins are given in centimeters.
+        auto pixels = [](double centimeters) { return Web::CSSPixels::nearest_value_for(centimeters * css_pixels_per_centimeter); };
+        auto is_portrait = orientation == "portrait"sv;
+        Web::CSS::PageGeometry geometry {
+            .page_size = { pixels(is_portrait ? page_width : page_height), pixels(is_portrait ? page_height : page_width) },
+            .margin_top = pixels(margin_top),
+            .margin_right = pixels(margin_right),
+            .margin_bottom = pixels(margin_bottom),
+            .margin_left = pixels(margin_left),
+        };
+        if (geometry.page_area().width() <= 0 || geometry.page_area().height() <= 0)
+            return invalid_argument("Margins leave no room for the content of the page"sv);
+
+        // 23. When the user agent is next to run the animation frame callbacks, let pdfData be the result of trying
+        //     to take UA-specific steps to generate a paginated representation of session's current browsing context,
+        //     with the CSS media type set to print, encoded as a PDF, with the following paper settings: [...]
+        GC::Ref document = *connection->current_top_level_browsing_context()->active_document();
+        auto window = document->window();
+        (void)window->animation_frame_callback_driver().add(GC::create_function(GC::Heap::the(), GC::captures(connection, document, geometry, scale, shrink_to_fit, page_ranges), [](auto& connection, auto& document, auto& geometry, auto scale, auto shrink_to_fit, auto& page_ranges, double) {
+            if (!connection)
+                return;
+            // NB: The document is laid out for printing in a task, rather than amid the rendering update.
+            Web::HTML::queue_a_task(Web::HTML::Task::Source::Unspecified, nullptr, document, GC::create_function(document->heap(), GC::captures(connection, document, geometry, scale, shrink_to_fit, page_ranges), [](auto& connection, auto& document, auto& geometry, auto scale, auto shrink_to_fit, auto& page_ranges) {
+                if (!connection)
+                    return;
+                auto result = connection->print_document_to_pdf(document, geometry, scale, shrink_to_fit, page_ranges);
+                connection->driver_execution_complete(move(result));
+            }));
+        }));
+        document->page().client().request_frame();
+    }));
+
+    return JsonValue {};
+}
+
+// NB: The steps 23 to 27 of Print Page, which print the document to a PDF of the pages in the page ranges and answer
+//     the Base64 encoding of its bytes.
+Web::WebDriver::Response WebDriverConnection::print_document_to_pdf(Web::DOM::Document& document, Web::CSS::PageGeometry const& geometry, double scale, bool shrink_to_fit, JsonArray const& page_ranges)
+{
+    auto& page = document.page();
+    if (page.local_traversable()->active_document().ptr() != &document)
+        return Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchWindow, "The document to print is no longer active"sv);
+
+    // NB: The paper settings are those given, rather than those of the document's @page rules, and the content is
+    //     zoomed by the scale and shrinks to fit the width of the page as the formatting hints ask.
+    Web::PrintLayout layout { page, geometry, { .page_rules_apply = false, .scale = scale, .shrinks_to_fit = shrink_to_fit } };
+
+    // 24. If pageRanges is not an empty Array, let pages be the result of trying to parse a page range with arguments
+    //     pageRanges and the number of pages contained in pdfData, then remove any pages from pdfData whose one-based
+    //     index is not contained in pages.
+    // NB: The pages are left out before they are encoded as a PDF, rather than from the PDF.
+    if (!page_ranges.is_empty()) {
+        auto pages = TRY(parse_a_page_range(page_ranges, layout.pages().size()));
+        layout.remove_pages_unless([&](size_t index) {
+            return any_of(pages, [&](auto const& range) { return range[0] <= index + 1 && index + 1 <= range[1]; });
+        });
+        if (layout.pages().is_empty())
+            return Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::InvalidArgument, "Page ranges include no page of the document"sv);
+    }
+
+    auto title = document.title().to_utf8();
+    auto pdf_data = layout.render_to_pdf(title);
+    if (!pdf_data.has_value())
+        return Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::UnknownError, "Could not print the document"sv);
+
+    // 25. Let encoding result be the result of calling Base64 Encode on pdfData.
+    // 26. Let encoded string be encoding result's data.
+    auto encoded_string = MUST(encode_base64(*pdf_data));
+
+    // 27. Return success with data encoded string.
+    return JsonValue { move(encoded_string) };
 }
 
 // https://w3c.github.io/webdriver/#dfn-set-the-current-browsing-context

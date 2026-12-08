@@ -74,7 +74,8 @@ public:
     struct PdfPage {
         // The size of the page box.
         Gfx::FloatSize page_size;
-        // Where the page area lies in the page box, which shows the part of the document that `document_rect` covers.
+        // Where the page area lies in the page box, which shows the part of the document that `document_rect` covers,
+        // zoomed to the width of the page area.
         Gfx::FloatRect page_area;
         Gfx::FloatRect document_rect;
     };

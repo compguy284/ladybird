@@ -1321,11 +1321,14 @@ bool CompositorState::begin_staged_pdf_page(WebContentClientId client, u64 token
     if (!canvas)
         return false;
     pdf.page_is_open = true;
-    // The page area shows its part of the document, whose display list is in device pixels.
+    // The page area shows its part of the document, zoomed to its width, whose display list is in device pixels.
     canvas->scale(pdf_points_per_css_pixel, pdf_points_per_css_pixel);
+    auto zoom = page.document_rect.width() > 0 ? page.page_area.width() / page.document_rect.width() : 1.f;
     // NB: A page shows no more of the document than its part, even where that part is smaller than its page area.
-    canvas->clipRect(SkRect::MakeXYWH(page.page_area.x(), page.page_area.y(), min(page.page_area.width(), page.document_rect.width()), min(page.page_area.height(), page.document_rect.height())));
-    canvas->translate(page.page_area.x() - page.document_rect.x(), page.page_area.y() - page.document_rect.y());
+    canvas->clipRect(SkRect::MakeXYWH(page.page_area.x(), page.page_area.y(), min(page.page_area.width(), page.document_rect.width() * zoom), min(page.page_area.height(), page.document_rect.height() * zoom)));
+    canvas->translate(page.page_area.x(), page.page_area.y());
+    canvas->scale(zoom, zoom);
+    canvas->translate(-page.document_rect.x(), -page.document_rect.y());
     canvas->scale(1 / pdf.device_pixels_per_css_pixel, 1 / pdf.device_pixels_per_css_pixel);
 
     Gfx::IntSize size_in_device_pixels {

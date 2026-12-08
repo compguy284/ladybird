@@ -9,12 +9,14 @@
 #pragma once
 
 #include <AK/HashTable.h>
+#include <AK/JsonArray.h>
 #include <AK/RefCounted.h>
 #include <AK/String.h>
 #include <AK/Weakable.h>
 #include <LibGC/RootVector.h>
 #include <LibGfx/Rect.h>
 #include <LibJS/Forward.h>
+#include <LibWeb/CSS/PageGeometry.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/WebDriver/ElementLocationStrategies.h>
 #include <LibWeb/WebDriver/ExecuteScript.h>
@@ -98,6 +100,7 @@ private:
     Web::WebDriver::Response take_screenshot(Optional<Compositing::ScreenshotRequestId>);
     Web::WebDriver::Response take_element_screenshot(String element_id, Optional<Compositing::ScreenshotRequestId>);
     Web::WebDriver::Response print_page(JsonValue payload);
+    Web::WebDriver::Response print_document_to_pdf(Web::DOM::Document&, Web::CSS::PageGeometry const&, double scale, bool shrink_to_fit, JsonArray const& page_ranges);
     Web::WebDriver::Response ensure_top_level_browsing_context_is_open();
 
     void set_current_browsing_context(Web::HTML::Navigable const&);
