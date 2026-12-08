@@ -49,6 +49,17 @@ unsafe extern "C" {
         hot_spot_x: &mut f64,
         hot_spot_y: &mut f64,
     ) -> *mut NativeDragImage;
+    /// The drag data store default feedback for a drag of a selection that started at the point, in the coordinates of the
+    /// viewport: an image of the selected content, the range, as it renders in the element, that LibWeb allocates with
+    /// new, and the point in it under the drag origin. Null if none of the selected content is in the viewport.
+    fn web_drag_data_store_generate_selection_feedback(
+        element: *mut c_void,
+        range: *mut c_void,
+        drag_origin_x: f64,
+        drag_origin_y: f64,
+        hot_spot_x: &mut f64,
+        hot_spot_y: &mut f64,
+    ) -> *mut NativeDragImage;
     /// Shows the image over the document, with the hot spot at the point in the viewport, or shows nothing over it if
     /// the image is null.
     fn web_drag_data_store_set_drag_image_overlay(
@@ -955,10 +966,30 @@ pub unsafe extern "C" fn web_html_start_drag_and_drop(
     //    selection, then the selection would likely be the basis for this feedback; if the user is dragging an element,
     //    then that element's rendering would be used; if the drag began outside the user agent, then the platform
     //    conventions for determining the drag feedback should be used).
-    // FIXME: Base the default feedback of a dragged selection on the selection's rendering.
-    if dragged_selection.is_none()
-        && let Some(element) = source_node
-    {
+    if let Some((_, _, selection)) = &dragged_selection {
+        // SAFETY: The cells of the selection are on the stack, where the conservative scan finds them, and nothing calls
+        //         into C++ before the element and the range are handed over.
+        if let Some((element, range)) =
+            unsafe { dom_steps::selection_feedback_source(cx, selection.dragged_selection()) }
+        {
+            let (mut hot_spot_x, mut hot_spot_y) = (0.0, 0.0);
+            // SAFETY: The element and the range are live, and LibWeb hands over an image that it allocated with new, or
+            //         null.
+            let image = unsafe {
+                super::drag_data_store::DragImage::adopt(web_drag_data_store_generate_selection_feedback(
+                    core::ptr::from_ref(element).cast_mut().cast(),
+                    core::ptr::from_ref(range).cast_mut().cast(),
+                    drag_origin_x,
+                    drag_origin_y,
+                    &mut hot_spot_x,
+                    &mut hot_spot_y,
+                ))
+            };
+            if let Some(image) = image {
+                drag_data_store.set_default_feedback(image, (hot_spot_x, hot_spot_y));
+            }
+        }
+    } else if let Some(element) = source_node {
         let (mut hot_spot_x, mut hot_spot_y) = (0.0, 0.0);
         // SAFETY: The element is live, and LibWeb hands over an image that it allocated with new, or null.
         let image = unsafe {

@@ -5,13 +5,18 @@
  */
 
 #include <AK/Base64.h>
+#include <LibGfx/Bitmap.h>
 #include <LibWeb/Bindings/Wrappable.h>
+#include <LibWeb/DOM/AbstractRange.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
+#include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/HTML/DragDataStore.h>
 #include <LibWeb/HTML/HTMLCanvasElement.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
+#include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/Page/Page.h>
+#include <LibWeb/Painting/DragImageOverlay.h>
 #include <LibWeb/Painting/PaintingRustBridge.h>
 
 namespace Web::HTML {
@@ -45,6 +50,7 @@ void web_drag_data_store_encode_file_data(ReadonlyBytes, ErrorOr<String>*);
 DragImage* web_drag_data_store_generate_drag_image(DOM::Element&);
 void web_drag_data_store_delete_drag_image(DragImage*);
 DragImage* web_drag_data_store_generate_default_feedback(DOM::Element&, double drag_origin_x, double drag_origin_y, double* hot_spot_x, double* hot_spot_y);
+DragImage* web_drag_data_store_generate_selection_feedback(DOM::Element&, DOM::AbstractRange&, double drag_origin_x, double drag_origin_y, double* hot_spot_x, double* hot_spot_y);
 void web_drag_data_store_set_drag_image_overlay(DOM::Document&, DragImage const*, double hot_spot_x, double hot_spot_y, double x, double y);
 }
 
@@ -166,6 +172,81 @@ DragImage* web_drag_data_store_generate_default_feedback(DOM::Element& element, 
     *hot_spot_x = raster->point_in_raster.x().to_double();
     *hot_spot_y = raster->point_in_raster.y().to_double();
     return new DragImage { move(raster->frame), raster->size };
+}
+
+// https://html.spec.whatwg.org/multipage/dnd.html#drag-data-store-default-feedback
+// INTEROP: Like Blink and Gecko, the default feedback of a dragged selection is the selected content as it renders, but
+//          without the highlight of the selection and the backgrounds behind it, cut to the part that is in the viewport.
+//          The range is the selected content, and the element the one that contains it, or the text control whose
+//          selection it is.
+DragImage* web_drag_data_store_generate_selection_feedback(DOM::Element& element, DOM::AbstractRange& range, double drag_origin_x, double drag_origin_y, double* hot_spot_x, double* hot_spot_y)
+{
+    auto& document = element.document();
+    auto navigable = document.navigable();
+    if (!navigable)
+        return nullptr;
+
+    CSSPixelPoint drag_origin { CSSPixels(drag_origin_x), CSSPixels(drag_origin_y) };
+    auto raster = document.rasterize_element(element, {}, drag_origin, Painting::ElementRasterContent::SelectionDragImage);
+    if (!raster.has_value() || raster->size.is_empty())
+        return nullptr;
+
+    // NB: The raster is of the element's box and everything it draws, of which only the selected content is wanted. Keep
+    //     the parts of the raster that the rectangles of the selection cover in the viewport.
+    Vector<Gfx::DoubleRect> client_rects;
+    DOM::RustFFI::rust_dom_range_client_rects(&range, &client_rects, [](void* client_rects, DOM::RustFFI::ClientRect rect) {
+        static_cast<Vector<Gfx::DoubleRect>*>(client_rects)->append({ rect.x, rect.y, rect.width, rect.height });
+    });
+    Gfx::DoubleRect viewport_rect { {}, navigable->viewport_rect().size().to_type<double>() };
+    Gfx::DoubleRect raster_rect { {}, raster->size.to_type<double>() };
+    auto offset_in_raster = (raster->point_in_raster - drag_origin).to_type<double>();
+    Vector<Gfx::DoubleRect> rects_in_raster;
+    Optional<Gfx::DoubleRect> bounds;
+    for (auto rect : client_rects) {
+        rect.intersect(viewport_rect);
+        rect.translate_by(offset_in_raster);
+        rect.intersect(raster_rect);
+        if (rect.is_empty())
+            continue;
+        rects_in_raster.append(rect);
+        bounds = bounds.has_value() ? bounds->united(rect) : rect;
+    }
+    if (!bounds.has_value())
+        return nullptr;
+
+    auto const& frame = raster->frame;
+    auto device_pixels_per_raster_pixel = frame.width() / raster->size.width().to_double();
+    auto to_device_rect = [&](Gfx::DoubleRect const& rect) {
+        auto device_rect = Gfx::enclosing_int_rect(rect.scaled(device_pixels_per_raster_pixel).to_type<float>());
+        return device_rect.intersected(frame.rect());
+    };
+    auto device_bounds = to_device_rect(*bounds);
+    if (device_bounds.is_empty())
+        return nullptr;
+
+    auto bitmap = Gfx::Bitmap::create_shareable(frame.format(), frame.alpha_type(), device_bounds.size());
+    if (bitmap.is_error())
+        return nullptr;
+    // NB: A new shareable bitmap is transparent.
+    auto source_pixels = frame.pixels();
+    for (auto const& rect : rects_in_raster) {
+        auto device_rect = to_device_rect(rect);
+        for (int y = device_rect.top(); y < device_rect.bottom(); ++y) {
+            auto const* source = source_pixels.offset_pointer(y * frame.pitch() + device_rect.left() * sizeof(u32));
+            auto* destination = bitmap.value()->scanline_u8(y - device_bounds.top()) + (device_rect.left() - device_bounds.left()) * sizeof(u32);
+            memcpy(destination, source, device_rect.width() * sizeof(u32));
+        }
+    }
+
+    auto image_frame = Gfx::DecodedImageFrame::create(bitmap.value());
+    if (image_frame.is_error())
+        return nullptr;
+
+    auto image_rect = device_bounds.to_type<double>().scaled(1 / device_pixels_per_raster_pixel).to_type<CSSPixels>();
+    auto hot_spot = raster->point_in_raster - image_rect.location();
+    *hot_spot_x = hot_spot.x().to_double();
+    *hot_spot_y = hot_spot.y().to_double();
+    return new DragImage { image_frame.release_value(), image_rect.size() };
 }
 
 void web_drag_data_store_set_drag_image_overlay(DOM::Document& document, DragImage const* image, double hot_spot_x, double hot_spot_y, double x, double y)

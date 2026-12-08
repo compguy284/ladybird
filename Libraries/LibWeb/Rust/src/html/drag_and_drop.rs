@@ -13,13 +13,14 @@ use libwebcommon_rust::infra::strings::normalize_newlines;
 
 use crate::css::css_pixels::{CssPixelPoint, CssPixels};
 use crate::dom::bindings::cell_of;
+use crate::dom::cssom_view::document_element;
 use crate::dom::editability;
 use crate::dom::hooks;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::range::{RangeCell, RangeException, RelativeBoundaryPointPosition};
-use crate::dom::range::{is_point_in_range, position_of_boundary_point, range_boundary_points};
+use crate::dom::range::{is_point_in_range, position_of_boundary_point, range_boundary_points, range_common_ancestor};
 use crate::editing::exec_command;
 use crate::html::focus::run_focusing_steps_for;
 use crate::html::html_element::draggable;
@@ -30,8 +31,8 @@ use crate::html::key_input::{
 };
 use crate::html::mouse_selection::caret_boundary_at_point;
 use crate::html::presentational_hints::{attribute, attribute_in_no_namespace};
-use crate::html::text_control::text_control_core;
 use crate::html::text_control::{SELECTION_DIRECTION_NONE, SelectionSource, is_text_control, set_the_selection_range};
+use crate::html::text_control::{text_control_core, text_node};
 use crate::selection::core::get_selection;
 use crate::stage::MainThread;
 use crate::stage::OnMainThread;
@@ -353,6 +354,57 @@ pub unsafe fn selection_to_drag(
         source_node: cell_of(document, source_node),
         selection,
     })
+}
+
+/// The selected content of `selection` that its default feedback shows, as a range, and the element that contains it, or
+/// the text control whose selection it is, which its rendering is taken from.
+/// https://html.spec.whatwg.org/multipage/dnd.html#drag-data-store-default-feedback
+///
+/// # Safety
+///
+/// The cells of the selection must be live. The element is only guaranteed to stay alive until the caller next calls
+/// into C++, and a range of a text control's selection, a new live range, only while the conservative scan sees it.
+pub unsafe fn selection_feedback_source<'a>(
+    cx: impl OnMainThread,
+    selection: DraggedSelection<'a>,
+) -> Option<(&'a NodeCell, &'a RangeCell)> {
+    let mut main_thread = MainThread::of(cx);
+    let (element, range) = match Place::of(cx, selection.place?) {
+        Place::TextControl {
+            text_control,
+            start,
+            end,
+        } => {
+            let text = text_node(&text_control)?;
+            let length = text_length(&main_thread, text);
+            let range = hooks::create_range(&mut main_thread, text, start.min(length), text, end.min(length));
+            (text_control, range)
+        }
+        Place::Range(range) => {
+            // SAFETY: The caller keeps the range alive.
+            let ancestor = NodeRef::from(range_common_ancestor(&main_thread, unsafe { range.as_ref() }));
+            let element = if ancestor.is_element() {
+                Some(ancestor)
+            } else if ancestor.class_id().is_a(NodeClassId::Document) {
+                document_element(ancestor)
+            } else {
+                // NB: The parent of a Text node, or else the host of the shadow root that is its parent.
+                ancestor.parent().and_then(|parent| {
+                    if parent.is_element() {
+                        Some(parent)
+                    } else {
+                        parent.host()
+                    }
+                })
+            };
+            (element?, range)
+        }
+    };
+    // SAFETY: The element is in a document, which keeps it alive until the caller next calls into C++, and the range is
+    //         the caller's, or lives on the stack, where the conservative scan finds it.
+    Some((unsafe { &*core::ptr::from_ref(element.cell()) }, unsafe {
+        range.as_ref()
+    }))
 }
 
 // https://html.spec.whatwg.org/multipage/dnd.html#drag-and-drop-processing-model:event-dnd-dragend

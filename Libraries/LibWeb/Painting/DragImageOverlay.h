@@ -11,6 +11,14 @@
 
 namespace Web::Painting {
 
+enum class ElementRasterContent : u8 {
+    // What the box renders.
+    Rendering,
+    // The drag image of a dragged selection: what the box renders in its foreground, without the highlight of the
+    // selection, and none of its backgrounds, borders, outlines, or overlays.
+    SelectionDragImage,
+};
+
 struct DragImageOverlay {
     Gfx::DecodedImageFrame frame;
     CSSPixelRect rect;
