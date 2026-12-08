@@ -1180,6 +1180,17 @@ void HubConnection::view_request_screenshot(u64 view_id)
         view->on_request_screenshot();
 }
 
+void HubConnection::view_print_document(u64 view_id, String title, Optional<Core::AnonymousBuffer> pdf)
+{
+    auto* view = RemoteView::find(view_id);
+    if (!view)
+        return;
+    if (view->on_print_document)
+        view->on_print_document(title, pdf);
+    else
+        view->print_document_closed();
+}
+
 void HubConnection::view_accessibility_tree_received(u64 view_id, u64 sequence, WebView::EncodedAccessibilityTree tree)
 {
     if (auto* view = RemoteView::find(view_id); view && view->on_accessibility_tree_received)

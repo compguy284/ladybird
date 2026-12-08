@@ -257,6 +257,8 @@ private:
     virtual void view_commit_text_from_input_method(u64 view_id, Utf16String text, i32 replacement_start, i32 replacement_length) override;
     virtual void view_toggle_page_mute_state(u64 view_id) override;
     virtual void view_take_and_save_screenshot(u64 view_id, WebView::ViewImplementation::ScreenshotType screenshot_type) override;
+    virtual void view_print(u64 view_id) override;
+    virtual void view_print_document_closed(u64 view_id) override;
     virtual void view_request_close(u64 view_id) override;
     virtual void view_exit_fullscreen(u64 view_id) override;
     virtual void view_deny_fullscreen_window(u64 view_id) override;

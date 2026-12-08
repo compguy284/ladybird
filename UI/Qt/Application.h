@@ -214,6 +214,7 @@ public:
 
     QAction* open_settings_action() const { return m_open_settings_action; }
     QAction* open_downloads_action() const { return m_open_downloads_action; }
+    QAction* print_action() const { return m_print_action; }
     QAction* view_source_action() const { return m_view_source_action; }
 
     QAction* navigate_back_action() const { return m_navigate_back_action; }
@@ -448,6 +449,7 @@ private:
     QAction* m_search_tabs_action { nullptr };
 
     QAction* m_open_file_action { nullptr };
+    QAction* m_print_action { nullptr };
     QAction* m_open_settings_action { nullptr };
     QAction* m_open_downloads_action { nullptr };
 

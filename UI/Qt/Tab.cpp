@@ -67,7 +67,10 @@
 #include <QPainterPath>
 #include <QPixmap>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QResizeEvent>
+#include <QSaveFile>
+#include <QStandardPaths>
 #include <QTimeEdit>
 #include <QTimer>
 #include <QToolButton>
@@ -107,6 +110,26 @@ static QIcon calendar_month_chevron_icon(QWidget const& widget, ChevronDirection
 }
 
 static constexpr int PRIVATE_SESSION_POPOVER_WIDTH = 320;
+
+// The name a printed page is saved under unless the user picks another: its title, without what file names can't hold.
+static QString printed_document_file_name(String const& title)
+{
+    static QRegularExpression const characters_file_names_cannot_hold { R"([/\\:*?"<>|\x00-\x1f\x7f])" };
+    auto name = qstring_from_ak_string(title).replace(characters_file_names_cannot_hold, "_").trimmed();
+    // NB: File systems limit the length of a file name, and a page's title can be any length.
+    name.truncate(200);
+    if (name.isEmpty())
+        name = "Page";
+    return name + ".pdf";
+}
+
+static void show_print_error(QWidget* parent, QString const& text)
+{
+    auto* message_box = new QMessageBox(QMessageBox::Warning, "Print", text, QMessageBox::Ok, parent);
+    message_box->setAttribute(Qt::WA_DeleteOnClose);
+    message_box->open();
+}
+
 // How long a tab that was not loaded keeps its favicon shrunk while it waits for its first load to start.
 static constexpr int LOAD_START_WAIT_FOR_SHRUNK_FAVICON_MS = 1000;
 
@@ -429,6 +452,36 @@ void Tab::initialize(Optional<u64> hub_view_id)
 
     auto offer_to_block_further_dialogs = [this] {
         return m_javascript_dialogs_shown_by_document++ > 0 ? JavaScriptDialog::OfferToBlockFurtherDialogs::Yes : JavaScriptDialog::OfferToBlockFurtherDialogs::No;
+    };
+
+    // FIXME: Offer to send the document to a printer, and show the user what it looks like first.
+    view().on_print_document = [this](String const& title, Optional<Core::AnonymousBuffer> const& pdf) {
+        if (!pdf.has_value()) {
+            view().print_document_closed();
+            show_print_error(this, "This page could not be printed.");
+            return;
+        }
+
+        auto directory = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
+        auto* dialog = new QFileDialog(this, "Save as PDF", QDir(directory).filePath(printed_document_file_name(title)), "PDF documents (*.pdf)");
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        dialog->setAcceptMode(QFileDialog::AcceptSave);
+        dialog->setDefaultSuffix("pdf");
+
+        QObject::connect(dialog, &QDialog::finished, this, [this, dialog = QPointer<QFileDialog> { dialog }, pdf = *pdf](int result) {
+            view().print_document_closed();
+            if (!dialog || result != QDialog::Accepted || dialog->selectedFiles().isEmpty())
+                return;
+
+            auto path = dialog->selectedFiles().first();
+            QSaveFile file { path };
+            auto bytes = pdf.bytes();
+            auto size = static_cast<qint64>(bytes.size());
+            if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate) || file.write(reinterpret_cast<char const*>(bytes.data()), size) != size || !file.commit())
+                show_print_error(this, QString("The PDF could not be saved to %1: %2").arg(path, file.errorString()));
+        });
+
+        dialog->open();
     };
 
     view().on_request_alert = [this, javascript_dialog_title, offer_to_block_further_dialogs](auto const& message) {

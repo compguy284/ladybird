@@ -81,6 +81,7 @@ QMenuBar* Application::create_application_menu_bar(ForBrowserWindow for_browser_
         file_menu->addAction(m_close_current_tab_action);
     file_menu->addSeparator();
     file_menu->addAction(m_open_file_action);
+    file_menu->addAction(m_print_action);
     if (for_browser_window == ForBrowserWindow::Yes)
         file_menu->addAction(m_focus_location_action);
     file_menu->addAction(m_open_downloads_action);
@@ -184,6 +185,7 @@ void Application::add_global_application_actions(QWidget& parent)
     parent.addAction(m_search_tabs_action);
     parent.addAction(m_move_focus_action);
     parent.addAction(m_open_file_action);
+    parent.addAction(m_print_action);
     parent.addAction(m_open_settings_action);
     parent.addAction(m_open_downloads_action);
     if (m_bookmarks)
@@ -288,6 +290,9 @@ void Application::create_application_actions(PageOptions const& options)
 
     m_open_file_action = make_action("&Open File…"sv, [this]() { open_file(); });
     m_open_file_action->setShortcut(QKeySequence(QKeySequence::StandardKey::Open));
+
+    m_print_action = make_action("&Print…"sv, on_active_view([](auto& view) { view.print(); }));
+    m_print_action->setShortcuts(QKeySequence::keyBindings(QKeySequence::StandardKey::Print));
 
     m_open_settings_action = make_action("Settings"sv, [this]() { activate_or_open_tab_with_url(URL::about_settings()); });
 #if defined(AK_OS_MACOS)

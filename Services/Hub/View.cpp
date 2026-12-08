@@ -560,6 +560,16 @@ void View::forward_callbacks_to_ui(bool is_tab)
         }
     };
 
+    // NB: Without a UI, nobody can take the document, so the page may print another.
+    on_print_document = [this](auto const&... arguments) {
+        if (auto* ui = ConnectionFromUI::the()) {
+            push_state_to_ui();
+            ui->async_view_print_document(view_id(), arguments...);
+        } else {
+            print_document_closed();
+        }
+    };
+
     on_accessibility_tree_received = [this](auto const&... arguments) {
         if (auto* ui = ConnectionFromUI::the()) {
             push_state_to_ui();

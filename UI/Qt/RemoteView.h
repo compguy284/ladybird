@@ -228,6 +228,8 @@ public:
     WebView::PageBackingStores const& backing_stores() const { return m_backing_stores; }
     void take_and_save_screenshot(ScreenshotType screenshot_type) { HubConnection::the().async_view_take_and_save_screenshot(view_id(), move(screenshot_type)); }
     void save_screenshot(Gfx::Bitmap const& bitmap) { HubConnection::the().async_view_save_screenshot(view_id(), bitmap.to_shareable_bitmap()); }
+    void print() { HubConnection::the().async_view_print(view_id()); }
+    void print_document_closed() { HubConnection::the().async_view_print_document_closed(view_id()); }
     void request_close() { HubConnection::the().async_view_request_close(view_id()); }
     void request_close_preflight(Function<void(bool)> on_complete);
     bool needs_beforeunload_check() const;
@@ -436,6 +438,7 @@ public:
     decltype(Hub::View::on_request_accept_dialog) on_request_accept_dialog;
     decltype(Hub::View::on_request_website_issue_report) on_request_website_issue_report;
     decltype(Hub::View::on_request_screenshot) on_request_screenshot;
+    decltype(Hub::View::on_print_document) on_print_document;
     decltype(Hub::View::on_request_dismiss_dialog) on_request_dismiss_dialog;
     decltype(Hub::View::on_accessibility_tree_received) on_accessibility_tree_received;
     decltype(Hub::View::on_accessibility_tree_changed) on_accessibility_tree_changed;

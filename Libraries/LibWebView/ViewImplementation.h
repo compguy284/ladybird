@@ -778,9 +778,9 @@ public:
     Function<void()> on_request_accept_dialog;
     Function<void()> on_request_website_issue_report;
     Function<void()> on_request_screenshot;
-    // The PDF of a document the page printed, or none if it could not print it, whose bytes last only for the call. The
-    // handler calls print_document_closed() once the user is done with it; without a handler, the document is dropped.
-    Function<void(String const& title, Optional<ReadonlyBytes> pdf)> on_print_document;
+    // The PDF of a document the page printed, or none if it could not print it. The handler calls
+    // print_document_closed() once the user is done with it; without a handler, the document is dropped.
+    Function<void(String const& title, Optional<Core::AnonymousBuffer> const& pdf)> on_print_document;
     Function<void()> on_request_dismiss_dialog;
     Function<void(JsonObject)> on_received_dom_tree;
     Function<void(DOMNodeProperties)> on_received_dom_node_properties;

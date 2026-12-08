@@ -1626,6 +1626,18 @@ void ConnectionFromUI::view_take_and_save_screenshot(u64 view_id, WebView::ViewI
     }
 }
 
+void ConnectionFromUI::view_print(u64 view_id)
+{
+    if (auto* view = find_view(view_id))
+        view->print();
+}
+
+void ConnectionFromUI::view_print_document_closed(u64 view_id)
+{
+    if (auto* view = find_view(view_id))
+        view->print_document_closed();
+}
+
 void ConnectionFromUI::view_request_close(u64 view_id)
 {
     if (auto* view = find_view(view_id)) {

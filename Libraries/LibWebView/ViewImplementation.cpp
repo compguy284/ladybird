@@ -6182,10 +6182,7 @@ void ViewImplementation::did_receive_print_document(Badge<WebContentPage>, Strin
         return;
     }
 
-    Optional<ReadonlyBytes> bytes;
-    if (pdf.has_value())
-        bytes = pdf->bytes();
-    on_print_document(title, bytes);
+    on_print_document(title, pdf);
 }
 
 NonnullRefPtr<Core::Promise<String>> ViewImplementation::request_internal_page_info(PageInfoType type)

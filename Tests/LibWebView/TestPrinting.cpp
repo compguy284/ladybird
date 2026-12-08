@@ -68,10 +68,10 @@ TEST_CASE(pages_print_for_the_user_and_for_scripts_one_document_at_a_time)
     };
 
     Vector<PrintedDocument> printed;
-    view->on_print_document = [&](String const& title, Optional<ReadonlyBytes> pdf) {
+    view->on_print_document = [&](String const& title, Optional<Core::AnonymousBuffer> const& pdf) {
         Optional<ByteBuffer> copy;
         if (pdf.has_value())
-            copy = MUST(ByteBuffer::copy(*pdf));
+            copy = MUST(ByteBuffer::copy(pdf->bytes()));
         printed.append({ title, move(copy) });
     };
 
