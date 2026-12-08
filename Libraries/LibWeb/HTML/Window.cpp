@@ -514,6 +514,7 @@ void Window::query_media_features(Span<CSS::Parser::ValueParserFFI::FfiMediaFeat
         .prefers_reduced_motion = page().preferred_motion() == CSS::PreferredMotion::Reduce,
         .device_pixel_ratio = device_pixel_ratio(),
         .scripting_is_enabled = associated_document().is_scripting_enabled(),
+        .media_type = page().media_type() == CSS::MediaType::Print ? CSS::Parser::ValueParserFFI::MEDIA_TYPE_PRINT : CSS::Parser::ValueParserFFI::MEDIA_TYPE_SCREEN,
     };
     CSS::Parser::ValueParserFFI::rust_css_query_media_features(&environment, values.data(), values.size());
 }

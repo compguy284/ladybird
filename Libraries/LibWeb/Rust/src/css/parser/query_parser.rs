@@ -2974,11 +2974,13 @@ fn evaluate_media_query(
     environment: &[FfiMediaFeatureValue],
     length_context: Option<&FfiLengthResolutionContext>,
 ) -> MatchResult {
+    let is_print = crate::css::media_features::environment_is_print(environment);
+    let matched = |matches: bool| if matches { MatchResult::True } else { MatchResult::False };
     let mut result = match query.media_type.as_ref().map(CssString::units) {
         None => MatchResult::True,
         Some(media_type) if equals_ascii_case_insensitive(media_type, b"all") => MatchResult::True,
-        Some(media_type) if equals_ascii_case_insensitive(media_type, b"screen") => MatchResult::True,
-        Some(media_type) if equals_ascii_case_insensitive(media_type, b"print") => MatchResult::False,
+        Some(media_type) if equals_ascii_case_insensitive(media_type, b"screen") => matched(!is_print),
+        Some(media_type) if equals_ascii_case_insensitive(media_type, b"print") => matched(is_print),
         Some(_) => MatchResult::False,
     };
     if result != MatchResult::False
@@ -3375,6 +3377,45 @@ mod tests {
         let standard = environment_with_dynamic_range(crate::css::css_enums::keyword::STANDARD);
         assert!(!matches(&standard, "(dynamic-range: high)"));
         assert!(matches(&standard, "(dynamic-range: standard)"));
+    }
+
+    #[test]
+    fn the_media_type_follows_the_feature_values() {
+        use crate::css::media_features::{MEDIA_TYPE_PRINT, MEDIA_TYPE_SCREEN, MEDIA_TYPE_VALUE_INDEX};
+        let absent = FfiMediaFeatureValue {
+            kind: FfiMediaFeatureValueKind::Absent,
+            keyword: 0,
+            value: 0.0,
+            second_value: 0.0,
+        };
+        let matches = |environment: &[FfiMediaFeatureValue], source: &str| {
+            let queries = parse_media_query_list(source.as_bytes(), &resolve_query_feature).unwrap();
+            evaluate_media_query(&queries[0], environment, None) == MatchResult::True
+        };
+        let environment_for = |media_type: u8| {
+            let mut environment = vec![absent; MEDIA_TYPE_VALUE_INDEX + 1];
+            environment[MEDIA_TYPE_VALUE_INDEX] = FfiMediaFeatureValue {
+                kind: FfiMediaFeatureValueKind::Integer,
+                value: f64::from(media_type),
+                ..absent
+            };
+            environment
+        };
+
+        // An environment without a media type is a screen's.
+        let legacy = vec![absent; MEDIA_TYPE_VALUE_INDEX];
+        for environment in [legacy, environment_for(MEDIA_TYPE_SCREEN)] {
+            assert!(matches(&environment, "screen"));
+            assert!(!matches(&environment, "print"));
+            assert!(matches(&environment, "not print"));
+        }
+
+        let print = environment_for(MEDIA_TYPE_PRINT);
+        assert!(matches(&print, "print"));
+        assert!(matches(&print, "all"));
+        assert!(!matches(&print, "screen"));
+        assert!(matches(&print, "not screen"));
+        assert!(!matches(&print, "only screen"));
     }
 
     #[test]

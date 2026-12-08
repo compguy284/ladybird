@@ -59,6 +59,8 @@ void TestConnection::reset_state_for_testing(Web::PageId page_id)
         page->page().local_traversable()->reset_navigation_or_history_update_rate_limit_for_testing();
         // A test that sets a preferred color scheme may never put it back, and the override outlives the document.
         page->page().set_preferred_color_scheme_override_for_testing({});
+        // So may a test that renders the page for print media.
+        page->page().set_media_type(Web::CSS::MediaType::Screen);
         // So may a test that changes how long images wait before they are decoded smaller, which is process-wide.
         Web::HTML::reset_delay_before_decoding_images_smaller_for_testing();
         // A test that asks for accessibility updates never stops asking, and the page outlives the document, so every

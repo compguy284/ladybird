@@ -10,6 +10,7 @@
 use crate::css::css_enums::keyword;
 use crate::css::parser::query_parser::FfiMediaFeatureValue;
 use crate::css::parser::query_parser::FfiMediaFeatureValueKind;
+use crate::css::parser::query_parser::MEDIA_FEATURES;
 use crate::css::parser::query_parser::media_feature_id;
 
 /// What the media features of a window read from it and from its page, which C++ gathers.
@@ -36,6 +37,24 @@ pub struct MediaFeatureEnvironment {
     pub device_pixel_ratio: f64,
     /// Whether scripting is enabled for the window's associated document.
     pub scripting_is_enabled: bool,
+    /// The media type the window's documents are rendered for, a MEDIA_TYPE_*.
+    pub media_type: u8,
+}
+
+#[allow(dead_code, reason = "C++ passes it")]
+pub const MEDIA_TYPE_SCREEN: u8 = 0;
+pub const MEDIA_TYPE_PRINT: u8 = 1;
+
+/// The index of the value after the media feature values that holds the media type, as an integer MEDIA_TYPE_*. An
+/// environment without it is a screen's.
+/// NB: C++ sizes its media environments to media_feature_count + 1 to hold it.
+pub(crate) const MEDIA_TYPE_VALUE_INDEX: usize = MEDIA_FEATURES.len();
+
+/// Whether `environment` is for the print media type.
+pub(crate) fn environment_is_print(environment: &[FfiMediaFeatureValue]) -> bool {
+    environment.get(MEDIA_TYPE_VALUE_INDEX).is_some_and(|value| {
+        value.kind == FfiMediaFeatureValueKind::Integer && value.value == f64::from(MEDIA_TYPE_PRINT)
+    })
 }
 
 #[allow(dead_code, reason = "C++ passes it")]
@@ -84,6 +103,10 @@ fn ratio(numerator: f64, denominator: f64) -> FfiMediaFeatureValue {
 
 /// The value of the media feature whose ID is `id` in `environment`.
 fn query_media_feature(environment: &MediaFeatureEnvironment, id: usize) -> FfiMediaFeatureValue {
+    if id == MEDIA_TYPE_VALUE_INDEX {
+        return integer(f64::from(environment.media_type));
+    }
+    let is_print = environment.media_type == MEDIA_TYPE_PRINT;
     let high_or_standard = if environment.screen_shows_high_dynamic_range {
         keyword::HIGH
     } else {
@@ -133,8 +156,9 @@ fn query_media_feature(environment: &MediaFeatureEnvironment, id: usize) -> FfiM
         } else {
             keyword::LANDSCAPE
         }),
-        media_feature_id::OVERFLOW_BLOCK => ident(keyword::SCROLL),
-        media_feature_id::OVERFLOW_INLINE => ident(keyword::SCROLL),
+        // Printed media break their overflow into pages, and can neither scroll nor be updated once they are printed.
+        media_feature_id::OVERFLOW_BLOCK => ident(if is_print { keyword::PAGED } else { keyword::SCROLL }),
+        media_feature_id::OVERFLOW_INLINE => ident(if is_print { keyword::NONE } else { keyword::SCROLL }),
         media_feature_id::POINTER => ident(keyword::FINE),
         // https://github.com/w3c/csswg-drafts/issues/7213
         // An SVG used as an image answers with the used `color-scheme` of the element referencing
@@ -173,7 +197,7 @@ fn query_media_feature(environment: &MediaFeatureEnvironment, id: usize) -> FfiM
         } else {
             keyword::NONE
         }),
-        media_feature_id::UPDATE => ident(keyword::FAST),
+        media_feature_id::UPDATE => ident(if is_print { keyword::NONE } else { keyword::FAST }),
         media_feature_id::VERTICAL_VIEWPORT_SEGMENTS => integer(1.0),
         media_feature_id::VIDEO_COLOR_GAMUT => ident(keyword::SRGB),
         media_feature_id::VIDEO_DYNAMIC_RANGE => ident(high_or_standard),
@@ -188,7 +212,8 @@ fn query_media_feature(environment: &MediaFeatureEnvironment, id: usize) -> FfiM
     }
 }
 
-/// Writes the value of each media feature in `environment` to `values`, by the media feature's ID.
+/// Writes the value of each media feature in `environment` to `values`, by the media feature's ID, followed by the
+/// media type when `values` has room for it.
 ///
 /// # Safety
 ///

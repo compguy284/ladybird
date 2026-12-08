@@ -2517,6 +2517,15 @@ void Page::invalidate_user_style()
     }
 }
 
+void Page::set_media_type(CSS::MediaType media_type)
+{
+    if (m_media_type == media_type)
+        return;
+    m_media_type = media_type;
+    // Media queries read the media type alongside the media features, so they are invalidated the same way.
+    invalidate_style_for_preference_change();
+}
+
 void Page::invalidate_style_for_preference_change()
 {
     if (!has_top_level_traversable())

@@ -1,0 +1,25 @@
+screen:
+  #rule rgb(0, 0, 2)
+  #negated rgb(0, 0, 4)
+  #features rgb(0, 0, 0)
+  #sheet rgb(0, 0, 0)
+  iframe rgb(0, 0, 0)
+  matchMedia("print") false, matchMedia("screen") true
+  (update: fast) true, (overflow-block: scroll) true
+print:
+  #rule rgb(0, 0, 3)
+  #negated rgb(0, 0, 0)
+  #features rgb(0, 0, 5)
+  #sheet rgb(0, 0, 6)
+  iframe rgb(0, 0, 7)
+  matchMedia("print") true, matchMedia("screen") false
+  (update: fast) false, (overflow-block: scroll) false
+change events: print: true
+screen again:
+  #rule rgb(0, 0, 2)
+  #negated rgb(0, 0, 4)
+  #features rgb(0, 0, 0)
+  #sheet rgb(0, 0, 0)
+  iframe rgb(0, 0, 0)
+  matchMedia("print") false, matchMedia("screen") true
+  (update: fast) true, (overflow-block: scroll) true

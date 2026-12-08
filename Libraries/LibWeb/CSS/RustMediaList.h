@@ -32,7 +32,8 @@ public:
 
 private:
     static_assert(media_feature_count == to_underlying(MediaFeatureID::Width) + 1);
-    Array<Parser::ValueParserFFI::FfiMediaFeatureValue, media_feature_count> m_values {};
+    // NB: One value for each media feature, then the media type (see MEDIA_TYPE_VALUE_INDEX in media_features.rs).
+    Array<Parser::ValueParserFFI::FfiMediaFeatureValue, media_feature_count + 1> m_values {};
     Optional<ComputedValuesFFI::FfiLengthResolutionContext> m_length_resolution_context;
 };
 

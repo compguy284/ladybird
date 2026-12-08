@@ -1463,6 +1463,13 @@ void ConnectionFromClient::debug_request(Web::PageId page_id, ByteString request
         return;
     }
 
+    // Each page of the tab gets the request, so documents in child frames hosted by other processes match print media
+    // along with the top-level one.
+    if (request == "set-print-media") {
+        page->page().set_media_type(argument == "on" ? Web::CSS::MediaType::Print : Web::CSS::MediaType::Screen);
+        return;
+    }
+
     if (request == "set-caret-hit-test-debug-overlay") {
         if (page->page().has_local_traversable())
             page->page().local_traversable()->set_should_show_caret_hit_test_debug_overlay(argument == "on");

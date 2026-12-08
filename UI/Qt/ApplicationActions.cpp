@@ -612,6 +612,12 @@ void Application::create_debug_actions(PageOptions const& options)
     add_switch("Show Caret Hit Test Debug Overlay"sv, false, [](bool shows) {
         HubConnection::the().async_set_shows_caret_hit_test_debug_overlay(shows);
     });
+    // NB: This applies to the tab that is active when it is toggled, and stays with that tab.
+    add_switch("Emulate Print Media in Current Tab"sv, false, [](bool emulates) {
+        on_active_view([emulates](auto& view) {
+            HubConnection::the().async_view_debug_request(view.view_id(), "set-print-media"sv, emulates ? "on"sv : "off"sv);
+        })();
+    });
 
     auto shows_compositor_layers = Core::Environment::has("LADYBIRD_SHOW_COMPOSITOR_LAYERS"sv);
     m_show_compositor_layers_action = add_switch("Show Compositor Layers and Tiles"sv, shows_compositor_layers, [this](bool shows) {

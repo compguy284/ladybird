@@ -4039,6 +4039,11 @@ void Internals::set_preferred_color_scheme(Utf16String const& color_scheme)
     page().invalidate_style_for_preference_change();
 }
 
+void Internals::set_media_type(Utf16String const& media_type)
+{
+    page().set_media_type(media_type == "print"sv ? CSS::MediaType::Print : CSS::MediaType::Screen);
+}
+
 void Internals::set_page_focus(bool has_focus)
 {
     // Publish before dispatching events so a handler's later focus change supersedes this one.

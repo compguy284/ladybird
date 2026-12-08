@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    #rule { color: rgb(0, 0, 1); }
+    @media screen { #rule { color: rgb(0, 0, 2); } }
+    @media print { #rule { color: rgb(0, 0, 3); } }
+    @media not print { #negated { color: rgb(0, 0, 4); } }
+    @media print and (update: none) and (overflow-block: paged) and (overflow-inline: none) {
+        #features { color: rgb(0, 0, 5); }
+    }
+</style>
+<style media="print">#sheet { color: rgb(0, 0, 6); }</style>
+<div id="rule"></div>
+<div id="negated"></div>
+<div id="features"></div>
+<div id="sheet"></div>
+<iframe id="frame" srcdoc="<style>@media print { div { color: rgb(0, 0, 7); } }</style><div></div>"></iframe>
+<script>
+asyncTest(async done => {
+    await new Promise(resolve => {
+        // The initial about:blank document is already complete, so check for the srcdoc's content instead.
+        if (frame.contentDocument?.querySelector("div"))
+            resolve();
+        else
+            frame.onload = resolve;
+    });
+
+    const printQuery = matchMedia("print");
+    const changes = [];
+    printQuery.addEventListener("change", event => changes.push(`${event.media}: ${event.matches}`));
+
+    const report = label => {
+        println(`${label}:`);
+        for (const id of ["rule", "negated", "features", "sheet"])
+            println(`  #${id} ${getComputedStyle(document.getElementById(id)).color}`);
+        println(`  iframe ${getComputedStyle(frame.contentDocument.querySelector("div")).color}`);
+        println(`  matchMedia("print") ${matchMedia("print").matches}, matchMedia("screen") ${matchMedia("screen").matches}`);
+        println(`  (update: fast) ${matchMedia("(update: fast)").matches}, (overflow-block: scroll) ${matchMedia("(overflow-block: scroll)").matches}`);
+    };
+
+    report("screen");
+
+    internals.setMediaType("print");
+    report("print");
+
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    println(`change events: ${changes.join(", ")}`);
+
+    internals.setMediaType("screen");
+    report("screen again");
+    done();
+});
+</script>
