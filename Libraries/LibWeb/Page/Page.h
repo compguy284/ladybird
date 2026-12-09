@@ -102,6 +102,7 @@
 #include <LibWebCommon/Page/MediaContextMenu.h>
 #include <LibWebCommon/Page/NavigationTarget.h>
 #include <LibWebCommon/Page/PageId.h>
+#include <LibWebCommon/Page/PageSetup.h>
 #include <LibWebCommon/Page/PendingDialog.h>
 #include <LibWebCommon/Page/QueuedInputEvent.h>
 #include <LibWebCommon/Page/SpellingError.h>
@@ -382,9 +383,12 @@ public:
     void accept_dialog(GC::Ref<GC::Function<void()>> on_dialog_closed);
 
     // Prints the top-level document for the user and hands the result to the client, which tells the page once the
-    // user is done with it. A page prints one document at a time.
-    void print_document();
+    // user is done with it. A page prints one document at a time. It first asks the user to set up the paper and
+    // margins to print on, pausing event_loop until they answer, and prints nothing if they cancel.
+    void print_document(HTML::EventLoop&);
     void print_document_closed();
+    // The paper and margins the user set up to print on, or none if they canceled.
+    void page_setup_closed(Optional<PageSetup>);
     bool has_pending_print_document() const { return m_has_pending_print_document; }
     // Whether the printing steps of one of the page's documents are running, which makes more of them return early.
     bool is_running_printing_steps() const { return m_is_running_printing_steps; }
@@ -785,6 +789,8 @@ private:
     HashTable<GC::Ref<HTML::CheckUnloadingCanceledState>> m_unloading_canceled_checks;
 
     bool m_has_pending_print_document { false };
+    bool m_is_waiting_for_page_setup { false };
+    Optional<Optional<PageSetup>> m_pending_page_setup_response;
     bool m_is_running_printing_steps { false };
 
     PendingNonBlockingDialog m_pending_non_blocking_dialog { PendingNonBlockingDialog::None };
@@ -1307,6 +1313,9 @@ public:
     virtual void page_did_change_accessibility_tree() { }
 
     virtual void page_did_cancel_screenshot(Compositing::ScreenshotRequestId) { }
+    // Asks the user to set up the paper and margins to print on. A client that returns true calls
+    // Page::page_setup_closed() with their answer; otherwise the page prints on those of the user agent.
+    [[nodiscard]] virtual bool page_did_request_page_setup() { return false; }
     // The PDF of a document the page printed, or none if it could not print it. A client that returns true calls
     // Page::print_document_closed() once the user is done with it.
     [[nodiscard]] virtual bool page_did_produce_print_document([[maybe_unused]] String const& title, [[maybe_unused]] Optional<ByteBuffer> pdf) { return false; }

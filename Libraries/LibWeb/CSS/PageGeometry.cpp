@@ -12,17 +12,22 @@
 
 namespace Web::CSS {
 
+PageGeometry page_geometry_from_page_setup(PageSetup const& setup)
+{
+    // At 96 CSS pixels to the inch, and 25.4 millimeters to the inch.
+    auto pixels = [](double millimeters) { return CSSPixels::nearest_value_for(millimeters * 96.0 / 25.4); };
+    return {
+        .page_size = { pixels(setup.width), pixels(setup.height) },
+        .margin_top = pixels(setup.margin_top),
+        .margin_right = pixels(setup.margin_right),
+        .margin_bottom = pixels(setup.margin_bottom),
+        .margin_left = pixels(setup.margin_left),
+    };
+}
+
 PageGeometry default_page_geometry()
 {
-    // 8.5in by 11in, at 96 CSS pixels to the inch, and 1cm at 96 / 2.54 CSS pixels to the centimeter.
-    CSSPixels margin = CSSPixels::nearest_value_for(96.0 / 2.54);
-    return {
-        .page_size = { 816, 1056 },
-        .margin_top = margin,
-        .margin_right = margin,
-        .margin_bottom = margin,
-        .margin_left = margin,
-    };
+    return page_geometry_from_page_setup(PageSetup::user_agent_default());
 }
 
 PageGeometry resolve_page_geometry(DOM::Document const& document, PageFacts facts, PageGeometry const& user_agent_geometry)

@@ -259,6 +259,7 @@ private:
     virtual void view_take_and_save_screenshot(u64 view_id, WebView::ViewImplementation::ScreenshotType screenshot_type) override;
     virtual void view_print(u64 view_id) override;
     virtual void view_print_document_closed(u64 view_id) override;
+    virtual void view_page_setup_closed(u64 view_id, Optional<Web::PageSetup> page_setup) override;
     virtual void view_request_close(u64 view_id) override;
     virtual void view_exit_fullscreen(u64 view_id) override;
     virtual void view_deny_fullscreen_window(u64 view_id) override;

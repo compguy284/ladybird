@@ -1638,6 +1638,12 @@ void ConnectionFromUI::view_print_document_closed(u64 view_id)
         view->print_document_closed();
 }
 
+void ConnectionFromUI::view_page_setup_closed(u64 view_id, Optional<Web::PageSetup> page_setup)
+{
+    if (auto* view = find_view(view_id))
+        view->page_setup_closed(move(page_setup));
+}
+
 void ConnectionFromUI::view_request_close(u64 view_id)
 {
     if (auto* view = find_view(view_id)) {

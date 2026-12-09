@@ -2828,6 +2828,12 @@ void ConnectionFromClient::print_document_closed(Web::PageId page_id)
         page->page().print_document_closed();
 }
 
+void ConnectionFromClient::page_setup_closed(Web::PageId page_id, Optional<Web::PageSetup> page_setup)
+{
+    if (auto page = this->page(page_id); page.has_value())
+        page->page().page_setup_closed(move(page_setup));
+}
+
 static void append_page_text(Web::Page& page, StringBuilder& builder)
 {
     auto document = page.local_traversable()->active_document();

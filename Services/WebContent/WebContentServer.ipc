@@ -29,6 +29,7 @@
 #include <LibWebCommon/HTML/ColorPickerUpdateState.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
 #include <LibWebCommon/HTML/FocusTrigger.h>
+#include <LibWebCommon/Page/PageSetup.h>
 #include <LibWebCommon/HTML/HistoryHandlingBehavior.h>
 #include <LibWebCommon/HTML/HistoryOperation.h>
 #include <LibWebCommon/HTML/NavigationPopulationRequest.h>
@@ -258,6 +259,7 @@ endpoint WebContentServer routed by Web::PageId page_id
 
     print_document(Web::PageId page_id) =|
     print_document_closed(Web::PageId page_id) =|
+    page_setup_closed(Web::PageId page_id, Optional<Web::PageSetup> page_setup) =|
 
     request_internal_page_info(Web::PageId page_id, WebView::PageInfoType type) =|
     describe_owners_of_visual_context_nodes(Web::PageId page_id, Vector<u32> spatial_node_indices, Vector<u32> effect_node_indices) =|

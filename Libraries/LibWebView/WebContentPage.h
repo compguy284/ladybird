@@ -319,6 +319,7 @@ private:
     virtual void did_resume_debugger() override;
     virtual void did_complete_debugger_breakpoint_operation(u64 request_id, Optional<String> error) override;
     virtual void did_cancel_screenshot(Compositing::ScreenshotRequestId) override;
+    virtual void did_request_page_setup() override;
     virtual void did_produce_print_document(String title, Optional<Core::AnonymousBuffer> pdf) override;
     virtual void did_get_internal_page_info(WebView::PageInfoType type, Optional<Core::AnonymousBuffer> info) override;
     virtual void did_describe_owners_of_visual_context_nodes(u64 structural_epoch, Vector<u32> spatial_node_indices, Vector<u32> effect_node_indices, Vector<String> owners) override;

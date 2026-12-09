@@ -560,6 +560,16 @@ void View::forward_callbacks_to_ui(bool is_tab)
         }
     };
 
+    // NB: Without a UI, nobody can set up the page, so it prints on the paper of the user agent.
+    on_request_page_setup = [this] {
+        if (auto* ui = ConnectionFromUI::the()) {
+            push_state_to_ui();
+            ui->async_view_request_page_setup(view_id());
+        } else {
+            page_setup_closed(Web::PageSetup::user_agent_default());
+        }
+    };
+
     // NB: Without a UI, nobody can take the document, so the page may print another.
     on_print_document = [this](auto const&... arguments) {
         if (auto* ui = ConnectionFromUI::the()) {

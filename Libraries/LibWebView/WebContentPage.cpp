@@ -1394,6 +1394,15 @@ void WebContentPage::did_cancel_screenshot(Compositing::ScreenshotRequestId requ
     Application::the().web_content_did_cancel_screenshot(client(), request_id);
 }
 
+// NB: Only the page of the top-level document prints, and the view answers it.
+void WebContentPage::did_request_page_setup()
+{
+    if (displays_tab() && &view().page() == this)
+        view().did_request_page_setup({});
+    else
+        async_page_setup_closed({});
+}
+
 void WebContentPage::did_produce_print_document(String title, Optional<Core::AnonymousBuffer> pdf)
 {
     if (displays_tab())

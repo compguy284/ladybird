@@ -228,6 +228,7 @@ private:
     virtual void view_request_dismiss_dialog(u64 view_id) override;
     virtual void view_request_website_issue_report(u64 view_id) override;
     virtual void view_request_screenshot(u64 view_id) override;
+    virtual void view_request_page_setup(u64 view_id) override;
     virtual void view_print_document(u64 view_id, String title, Optional<Core::AnonymousBuffer> pdf) override;
     virtual void view_accessibility_tree_received(u64 view_id, u64 sequence, WebView::EncodedAccessibilityTree tree) override;
     virtual void view_accessibility_tree_changed(u64 view_id, u64 base_sequence, u64 sequence, WebView::EncodedAccessibilityTreeDelta delta) override;

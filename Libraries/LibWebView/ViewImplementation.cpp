@@ -6175,6 +6175,21 @@ void ViewImplementation::print_document_closed()
     page().async_print_document_closed();
 }
 
+void ViewImplementation::did_request_page_setup(Badge<WebContentPage>)
+{
+    if (!on_request_page_setup) {
+        page_setup_closed(Web::PageSetup::user_agent_default());
+        return;
+    }
+
+    on_request_page_setup();
+}
+
+void ViewImplementation::page_setup_closed(Optional<Web::PageSetup> page_setup)
+{
+    page().async_page_setup_closed(move(page_setup));
+}
+
 void ViewImplementation::did_receive_print_document(Badge<WebContentPage>, String const& title, Optional<Core::AnonymousBuffer> const& pdf)
 {
     if (!on_print_document) {

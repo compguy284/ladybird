@@ -1514,18 +1514,34 @@ void Page::on_pending_dialog_closed()
     }
 }
 
-void Page::print_document()
+void Page::print_document(HTML::EventLoop& event_loop)
 {
     VERIFY(!m_has_pending_print_document);
+    VERIFY(!m_is_waiting_for_page_setup);
+
+    // FIXME: Print documents whose top-level traversable is in another process.
+    auto can_print = has_local_traversable() && local_traversable()->active_document();
+
+    // NB: The user is asked only about a document the page can print.
+    auto page_setup = PageSetup::user_agent_default();
+    if (can_print && m_client->page_did_request_page_setup()) {
+        m_is_waiting_for_page_setup = true;
+        auto response = spin_event_loop_until_dialog_closed<&Page::m_pending_page_setup_response>(*this, &event_loop);
+        m_is_waiting_for_page_setup = false;
+        if (!response.has_value())
+            return;
+        page_setup = *response;
+    }
+
     m_has_pending_print_document = true;
 
     String title;
     Optional<ByteBuffer> pdf;
-    // FIXME: Print documents whose top-level traversable is in another process.
+    // NB: The document may have gone away while the user set up the page.
     if (has_local_traversable()) {
         if (auto document = local_traversable()->active_document()) {
             title = document->title().to_utf8();
-            PrintLayout layout { *this, CSS::default_page_geometry() };
+            PrintLayout layout { *this, CSS::page_geometry_from_page_setup(page_setup) };
             pdf = layout.render_to_pdf(title);
         }
     }
@@ -1539,6 +1555,15 @@ void Page::print_document()
 void Page::print_document_closed()
 {
     m_has_pending_print_document = false;
+}
+
+void Page::page_setup_closed(Optional<PageSetup> page_setup)
+{
+    if (!m_is_waiting_for_page_setup || m_pending_page_setup_response.has_value())
+        return;
+    if (page_setup.has_value() && !page_setup->is_valid())
+        page_setup = {};
+    m_pending_page_setup_response = move(page_setup);
 }
 
 void Page::did_request_color_picker(GC::Weak<HTML::HTMLInputElement> target, Color current_color)

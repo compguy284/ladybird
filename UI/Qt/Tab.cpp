@@ -71,7 +71,11 @@
 #include <QPixmap>
 #include <QPushButton>
 #ifdef LADYBIRD_QT_HAVE_PRINT_SUPPORT
+#    include <QMarginsF>
+#    include <QPageLayout>
 #    include <QPageRanges>
+#    include <QPageSetupDialog>
+#    include <QPageSize>
 #    include <QPrintDialog>
 #    include <QPrintEngine>
 #    include <QPrinter>
@@ -267,6 +271,84 @@ Tab::Tab(BrowserWindow* window, DeferredTab deferred_tab)
     , m_deferred_tab(AK::move(deferred_tab))
 {
     create_tab_shell();
+}
+
+#ifdef LADYBIRD_QT_HAVE_PRINT_SUPPORT
+// Sets the printer up with the paper and margins of a page setup: the paper's size, turned to landscape where it is
+// wider than it is tall.
+static void set_up_printer_page(QPrinter& printer, Web::PageSetup const& setup)
+{
+    auto orientation = setup.width > setup.height ? QPageLayout::Landscape : QPageLayout::Portrait;
+    QSizeF portrait_size { min(setup.width, setup.height), max(setup.width, setup.height) };
+    QPageSize page_size { portrait_size, QPageSize::Millimeter, QString {}, QPageSize::FuzzyMatch };
+    QMarginsF margins { setup.margin_left, setup.margin_top, setup.margin_right, setup.margin_bottom };
+
+    // NB: The user may have set up margins smaller than those the printer can print, which the user agent keeps, as
+    //     the printer would rather clip than reject them.
+    QPageLayout layout { page_size, orientation, margins, QPageLayout::Millimeter };
+    layout.setMode(QPageLayout::FullPageMode);
+    printer.setPageLayout(layout);
+}
+
+// The page setup of the paper and margins a printer is set up with.
+static Optional<Web::PageSetup> page_setup_of_printer(QPrinter const& printer)
+{
+    auto layout = printer.pageLayout();
+    auto paper = layout.fullRect(QPageLayout::Millimeter);
+    auto margins = layout.margins(QPageLayout::Millimeter);
+    Web::PageSetup setup {
+        .width = paper.width(),
+        .height = paper.height(),
+        .margin_top = margins.top(),
+        .margin_right = margins.right(),
+        .margin_bottom = margins.bottom(),
+        .margin_left = margins.left(),
+    };
+    if (!setup.is_valid())
+        return {};
+    return setup;
+}
+#endif
+
+void Tab::request_page_setup()
+{
+    auto last_setup = Application::settings().page_setup();
+    auto view_id = view().view_id();
+
+#ifdef LADYBIRD_QT_HAVE_PRINT_SUPPORT
+    // NB: The dialog runs outside of the message that asked for it. Only exec() sets the printer up with what the user
+    //     chose, and the page waits for an answer meanwhile.
+    QTimer::singleShot(0, this, [this, last_setup, view_id] {
+        // NB: The tab may go away while the dialog runs, so nothing here is read from it afterwards.
+        auto setup_to_start_from = last_setup;
+        auto id = view_id;
+
+        QPrinter printer;
+        if (setup_to_start_from.has_value()) {
+            set_up_printer_page(printer, *setup_to_start_from);
+        } else {
+            // NB: Until the user sets up the page, it starts from the paper of their default printer.
+            auto defaults = Web::PageSetup::user_agent_default();
+            printer.setFullPage(true);
+            printer.setPageMargins({ defaults.margin_left, defaults.margin_top, defaults.margin_right, defaults.margin_bottom }, QPageLayout::Millimeter);
+        }
+
+        QPointer<QPageSetupDialog> dialog = new QPageSetupDialog(&printer, this);
+        dialog->setWindowTitle("Page Setup");
+        auto result = dialog->exec();
+        delete dialog.data();
+
+        Optional<Web::PageSetup> setup;
+        if (result == QDialog::Accepted) {
+            setup = page_setup_of_printer(printer);
+            if (setup.has_value())
+                Application::settings().set_page_setup(*setup);
+        }
+        HubConnection::the().async_view_page_setup_closed(id, AK::move(setup));
+    });
+#else
+    HubConnection::the().async_view_page_setup_closed(view_id, last_setup.value_or(Web::PageSetup::user_agent_default()));
+#endif
 }
 
 void Tab::print_previewed_document(QString const& preview)
@@ -653,6 +735,15 @@ void Tab::initialize(Optional<u64> hub_view_id)
 
     // A printed page opens in a tab of its own, in which the PDF viewer shows the user what it looks like and offers
     // to save it. Printing the preview sends the document it shows to a printer.
+    view().on_request_page_setup = [this] {
+        // NB: A preview prints the document it shows, whose pages are already set up.
+        if (!print_preview_path(view().url()).isEmpty()) {
+            view().page_setup_closed(Web::PageSetup::user_agent_default());
+            return;
+        }
+        request_page_setup();
+    };
+
     view().on_print_document = [this](String const& title, Optional<Core::AnonymousBuffer> const& pdf) {
         view().print_document_closed();
         if (!pdf.has_value()) {

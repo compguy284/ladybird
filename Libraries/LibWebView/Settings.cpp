@@ -53,6 +53,14 @@ static constexpr auto WINDOW_WIDTH_KEY = "width"sv;
 static constexpr auto WINDOW_HEIGHT_KEY = "height"sv;
 static constexpr auto WINDOW_MAXIMIZED_KEY = "maximized"sv;
 
+static constexpr auto PAGE_SETUP_KEY = "pageSetup"sv;
+static constexpr auto PAGE_SETUP_WIDTH_KEY = "width"sv;
+static constexpr auto PAGE_SETUP_HEIGHT_KEY = "height"sv;
+static constexpr auto PAGE_SETUP_MARGIN_TOP_KEY = "marginTop"sv;
+static constexpr auto PAGE_SETUP_MARGIN_RIGHT_KEY = "marginRight"sv;
+static constexpr auto PAGE_SETUP_MARGIN_BOTTOM_KEY = "marginBottom"sv;
+static constexpr auto PAGE_SETUP_MARGIN_LEFT_KEY = "marginLeft"sv;
+
 static constexpr auto CONTENT_SETTINGS_KEY = "content"sv;
 static constexpr auto DEFAULT_ZOOM_LEVEL_FACTOR_KEY = "defaultZoomLevelFactor"sv;
 static constexpr auto FORCE_DARK_PER_HOST_KEY = "forceDarkPerHost"sv;
@@ -473,6 +481,9 @@ void Settings::load_from_json(JsonValue const& json_value)
     if (auto window_settings = json.get(WINDOW_SETTINGS_KEY); window_settings.has_value())
         m_window_settings = parse_window_settings(*window_settings);
 
+    if (auto page_setup = json.get(PAGE_SETUP_KEY); page_setup.has_value())
+        m_page_setup = parse_page_setup(*page_setup);
+
     if (auto new_tab_page_url = json.get_string(NEW_TAB_PAGE_URL_KEY); new_tab_page_url.has_value()) {
         if (auto parsed_new_tab_page_url = URL::Parser::basic_parse(*new_tab_page_url); parsed_new_tab_page_url.has_value())
             m_new_tab_page_url = parsed_new_tab_page_url.release_value();
@@ -865,6 +876,17 @@ JsonValue Settings::serialize_json() const
     window_settings.set(WINDOW_MAXIMIZED_KEY, m_window_settings.maximized);
     settings.set(WINDOW_SETTINGS_KEY, move(window_settings));
 
+    if (m_page_setup.has_value()) {
+        JsonObject page_setup;
+        page_setup.set(PAGE_SETUP_WIDTH_KEY, m_page_setup->width);
+        page_setup.set(PAGE_SETUP_HEIGHT_KEY, m_page_setup->height);
+        page_setup.set(PAGE_SETUP_MARGIN_TOP_KEY, m_page_setup->margin_top);
+        page_setup.set(PAGE_SETUP_MARGIN_RIGHT_KEY, m_page_setup->margin_right);
+        page_setup.set(PAGE_SETUP_MARGIN_BOTTOM_KEY, m_page_setup->margin_bottom);
+        page_setup.set(PAGE_SETUP_MARGIN_LEFT_KEY, m_page_setup->margin_left);
+        settings.set(PAGE_SETUP_KEY, move(page_setup));
+    }
+
     JsonArray languages;
     languages.ensure_capacity(m_languages.size());
     for (auto const& language : m_languages)
@@ -1101,6 +1123,40 @@ WindowSettings Settings::parse_window_settings(JsonValue const& settings)
 void Settings::set_window_settings(WindowSettings window_settings)
 {
     m_window_settings = move(window_settings);
+    persist_settings();
+}
+
+Optional<Web::PageSetup> Settings::parse_page_setup(JsonValue const& settings)
+{
+    if (!settings.is_object())
+        return {};
+    auto const& object = settings.as_object();
+
+    auto get = [&](StringView key) -> Optional<double> {
+        if (auto value = object.get(key); value.has_value())
+            return value->get_double_with_precision_loss();
+        return {};
+    };
+    auto width = get(PAGE_SETUP_WIDTH_KEY);
+    auto height = get(PAGE_SETUP_HEIGHT_KEY);
+    auto margin_top = get(PAGE_SETUP_MARGIN_TOP_KEY);
+    auto margin_right = get(PAGE_SETUP_MARGIN_RIGHT_KEY);
+    auto margin_bottom = get(PAGE_SETUP_MARGIN_BOTTOM_KEY);
+    auto margin_left = get(PAGE_SETUP_MARGIN_LEFT_KEY);
+    if (!width.has_value() || !height.has_value() || !margin_top.has_value() || !margin_right.has_value() || !margin_bottom.has_value() || !margin_left.has_value())
+        return {};
+
+    Web::PageSetup page_setup { *width, *height, *margin_top, *margin_right, *margin_bottom, *margin_left };
+    if (!page_setup.is_valid())
+        return {};
+    return page_setup;
+}
+
+void Settings::set_page_setup(Web::PageSetup page_setup)
+{
+    if (!page_setup.is_valid() || m_page_setup == page_setup)
+        return;
+    m_page_setup = page_setup;
     persist_settings();
 }
 

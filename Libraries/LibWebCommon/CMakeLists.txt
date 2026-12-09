@@ -73,6 +73,7 @@ set(SOURCES
     Page/InputRoutingDecision.cpp
     Page/InputTrace.cpp
     Page/MediaContextMenu.cpp
+    Page/PageSetup.cpp
     Page/SpellingError.cpp
     Page/TextReplacement.cpp
     Page/Translation.cpp

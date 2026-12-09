@@ -2840,6 +2840,12 @@ void PageClient::send_dom_mutation(Web::DOM::Node const& target, WebView::Mutati
     schedule_accessibility_tree_update();
 }
 
+bool PageClient::page_did_request_page_setup()
+{
+    client().async_did_request_page_setup(m_id);
+    return true;
+}
+
 bool PageClient::page_did_produce_print_document(String const& title, Optional<ByteBuffer> pdf)
 {
     Optional<Core::AnonymousBuffer> buffer;

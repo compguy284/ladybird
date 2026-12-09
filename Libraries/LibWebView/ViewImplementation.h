@@ -60,6 +60,7 @@
 #include <LibWebCommon/Page/EventResult.h>
 #include <LibWebCommon/Page/InputEvent.h>
 #include <LibWebCommon/Page/PageId.h>
+#include <LibWebCommon/Page/PageSetup.h>
 #include <LibWebCommon/Page/QueuedInputEvent.h>
 #include <LibWebCommon/Page/ScreenWakeLockState.h>
 #include <LibWebCommon/Page/ViewportIsFullscreen.h>
@@ -720,6 +721,11 @@ public:
     void print();
     // Tells the page the user is done with the document it printed, which lets it print another.
     void print_document_closed();
+    // Asks the user to set up the paper and margins to print on, through on_request_page_setup, or answers with those
+    // of the user agent where nobody can.
+    void did_request_page_setup(Badge<WebContentPage>);
+    // The paper and margins the user set up to print on, or none if they canceled printing.
+    void page_setup_closed(Optional<Web::PageSetup>);
     void did_receive_print_document(Badge<WebContentPage>, String const& title, Optional<Core::AnonymousBuffer> const& pdf);
 
     NonnullRefPtr<Core::Promise<String>> request_internal_page_info(PageInfoType);
@@ -781,6 +787,8 @@ public:
     // The PDF of a document the page printed, or none if it could not print it. The handler calls
     // print_document_closed() once the user is done with it; without a handler, the document is dropped.
     Function<void(String const& title, Optional<Core::AnonymousBuffer> const& pdf)> on_print_document;
+    // Asks the user to set up the paper and margins to print on. The handler answers with page_setup_closed().
+    Function<void()> on_request_page_setup;
     Function<void()> on_request_dismiss_dialog;
     Function<void(JsonObject)> on_received_dom_tree;
     Function<void(DOMNodeProperties)> on_received_dom_node_properties;

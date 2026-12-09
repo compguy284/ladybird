@@ -181,6 +181,7 @@ endpoint WebContentClient routed by Web::PageId page_id
 
     // The screenshot the Browser asked for won't be taken.
     did_cancel_screenshot(Web::PageId page_id, Compositing::ScreenshotRequestId request_id) =|
+    did_request_page_setup(Web::PageId page_id) =|
     did_produce_print_document(Web::PageId page_id, String title, Optional<Core::AnonymousBuffer> pdf) =|
 
     did_get_internal_page_info(Web::PageId page_id, WebView::PageInfoType type, Optional<Core::AnonymousBuffer> info) =|

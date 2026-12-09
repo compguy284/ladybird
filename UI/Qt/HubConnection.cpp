@@ -1180,6 +1180,17 @@ void HubConnection::view_request_screenshot(u64 view_id)
         view->on_request_screenshot();
 }
 
+void HubConnection::view_request_page_setup(u64 view_id)
+{
+    auto* view = RemoteView::find(view_id);
+    if (!view)
+        return;
+    if (view->on_request_page_setup)
+        view->on_request_page_setup();
+    else
+        view->page_setup_closed(Web::PageSetup::user_agent_default());
+}
+
 void HubConnection::view_print_document(u64 view_id, String title, Optional<Core::AnonymousBuffer> pdf)
 {
     auto* view = RemoteView::find(view_id);

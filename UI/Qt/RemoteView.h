@@ -230,6 +230,7 @@ public:
     void save_screenshot(Gfx::Bitmap const& bitmap) { HubConnection::the().async_view_save_screenshot(view_id(), bitmap.to_shareable_bitmap()); }
     void print() { HubConnection::the().async_view_print(view_id()); }
     void print_document_closed() { HubConnection::the().async_view_print_document_closed(view_id()); }
+    void page_setup_closed(Optional<Web::PageSetup> page_setup) { HubConnection::the().async_view_page_setup_closed(view_id(), move(page_setup)); }
     void request_close() { HubConnection::the().async_view_request_close(view_id()); }
     void request_close_preflight(Function<void(bool)> on_complete);
     bool needs_beforeunload_check() const;
@@ -439,6 +440,7 @@ public:
     decltype(Hub::View::on_request_website_issue_report) on_request_website_issue_report;
     decltype(Hub::View::on_request_screenshot) on_request_screenshot;
     decltype(Hub::View::on_print_document) on_print_document;
+    decltype(Hub::View::on_request_page_setup) on_request_page_setup;
     decltype(Hub::View::on_request_dismiss_dialog) on_request_dismiss_dialog;
     decltype(Hub::View::on_accessibility_tree_received) on_accessibility_tree_received;
     decltype(Hub::View::on_accessibility_tree_changed) on_accessibility_tree_changed;

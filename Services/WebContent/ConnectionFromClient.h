@@ -355,6 +355,7 @@ private:
     virtual void screenshot_finished(Web::PageId page_id, Compositing::ScreenshotRequestId) override;
     virtual void print_document(Web::PageId page_id) override;
     virtual void print_document_closed(Web::PageId page_id) override;
+    virtual void page_setup_closed(Web::PageId page_id, Optional<Web::PageSetup> page_setup) override;
 
     virtual void request_internal_page_info(Web::PageId page_id, WebView::PageInfoType) override;
     virtual void describe_owners_of_visual_context_nodes(Web::PageId page_id, Vector<u32> spatial_node_indices, Vector<u32> effect_node_indices) override;

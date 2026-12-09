@@ -251,6 +251,8 @@ private:
     WebContentView* m_view { nullptr };
     FindInPageWidget* m_find_in_page { nullptr };
     Optional<WakeLock::DisplaySleepInhibitor> m_screen_display_sleep_inhibitor;
+    // Asks the user to set up the paper and margins to print the page on, starting from those they last set up.
+    void request_page_setup();
     // Sends the printed page that a preview shows to the printer the user chooses, or offers to save it where it cannot.
     void print_previewed_document(QString const& preview);
 #ifdef LADYBIRD_QT_HAVE_PRINT_SUPPORT

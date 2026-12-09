@@ -6153,9 +6153,14 @@ void Document::run_the_printing_steps()
     //    returning; if so, the user agent must pause while the method is waiting. Even if the user agent doesn't wait
     //    at this point, the user agent must use the state of the relevant documents as they are at this point in the
     //    algorithm if and when it eventually creates the alternate form.
-    // NB: The page prints its document to PDF now, which the user then saves or sends to a printer, so it doesn't wait.
+    // NB: The page waits for the user to set up the paper and margins to print on, then prints its document to PDF,
+    //     which the user then saves or sends to a printer without it waiting.
     // FIXME: Print only this document when it is not the top-level traversable's.
-    page.print_document();
+    {
+        // NB: Pausing reads the current global object, which the user's request to print does not run in.
+        HTML::TemporaryExecutionContext context { relevant_settings_object() };
+        page.print_document(relevant_settings_object().responsible_event_loop());
+    }
 
     // 5. The user agent must fire an event named afterprint at the relevant global object of document, as well as any
     //    child navigables in it.

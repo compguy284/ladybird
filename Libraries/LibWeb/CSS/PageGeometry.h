@@ -9,6 +9,7 @@
 #include <LibGC/HoldsNoCellEdges.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
+#include <LibWebCommon/Page/PageSetup.h>
 #include <LibWebCommon/PixelUnits.h>
 
 namespace Web::CSS {
@@ -36,9 +37,10 @@ struct PageGeometry {
     }
 };
 
-// The page size and margins the user agent prints with where @page rules do not say otherwise: US Letter, with
-// margins of 1cm.
-// FIXME: Take these from the user's print settings.
+// The page size and margins of the paper and margins the user set up for printing.
+WEB_API PageGeometry page_geometry_from_page_setup(PageSetup const&);
+
+// The page size and margins the user agent prints with until the user sets up the page: US Letter, with margins of 1cm.
 WEB_API PageGeometry default_page_geometry();
 
 // Resolves the geometry of a page of a document from its @page rules, starting from user_agent_geometry.

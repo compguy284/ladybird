@@ -19,6 +19,7 @@
 #include <LibHTTP/Cache/DiskCacheSettings.h>
 #include <LibURL/URL.h>
 #include <LibWebCommon/HTML/AutoplayPolicy.h>
+#include <LibWebCommon/Page/PageSetup.h>
 #include <LibWebCommon/Permissions/Permissions.h>
 #include <LibWebCommon/WebView/BrowsingBehavior.h>
 #include <LibWebView/Forward.h>
@@ -234,6 +235,7 @@ struct WEBVIEW_API SettingsData {
     bool m_first_run_complete { false };
 
     WindowSettings m_window_settings;
+    Optional<Web::PageSetup> m_page_setup;
 
     URL::URL m_new_tab_page_url;
     bool m_restore_previous_session { false };
@@ -307,6 +309,11 @@ public:
     static WindowSettings parse_window_settings(JsonValue const&);
     WindowSettings const& window_settings() const { return m_window_settings; }
     void set_window_settings(WindowSettings);
+
+    // The paper and margins the user last set up to print on, if they have.
+    static Optional<Web::PageSetup> parse_page_setup(JsonValue const&);
+    Optional<Web::PageSetup> const& page_setup() const { return m_page_setup; }
+    void set_page_setup(Web::PageSetup);
 
     static URL::URL const& default_new_tab_page_url();
     URL::URL const& new_tab_page_url() const { return m_new_tab_page_url; }
