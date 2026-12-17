@@ -873,10 +873,13 @@ pub unsafe extern "C" fn render_state_snapshot_element(
     publish: crate::painting::host::FfiRecordingPublishCallbacks,
     maximum_size: Option<&crate::layout::used_values::FfiCssPixelSize>,
     point_in_viewport: Option<&crate::layout::used_values::FfiCssPixelPoint>,
+    rect_in_viewport: Option<&crate::layout::used_values::FfiCssPixelRect>,
     out_size: &mut crate::layout::used_values::FfiCssPixelSize,
     out_point: &mut crate::layout::used_values::FfiCssPixelPoint,
 ) -> crate::painting::rasterize::RasterizationOutcome {
-    use crate::painting::rasterize::{RasterizationOutcome, context_around_subtree, point_in_space_of_viewport_point};
+    use crate::painting::rasterize::{
+        RasterizationOutcome, context_around_subtree, point_in_space_of_viewport_point, rect_in_space_of_viewport_rect,
+    };
     use libcompositing_rust::display_list::raster_inside_context::{
         MAXIMUM_SNAPSHOT_LENGTH, RasterInsideContext, bounds_of_runs_inside_context, geometry_inside_context,
     };
@@ -908,7 +911,7 @@ pub unsafe extern "C" fn render_state_snapshot_element(
     let scroll_offsets = host.scroll_state().device_offsets().to_vec();
     let device_pixels_per_css_pixel = frozen.tree_inputs.device_pixels_per_css_pixel;
     let to_device_pixels = |value: CssPixels| (value.to_double() * device_pixels_per_css_pixel) as f32;
-    let (tree, context, space, border_box, point_in_space) = {
+    let (tree, context, space, border_box, point_in_space, rect_in_space) = {
         let absolute_rects = core::cell::RefCell::default();
         let source = crate::painting::paint_read::PaintSource::new(&frozen.frame, &absolute_rects);
         if !source.paintable_row_is_populated(subtree) {
@@ -939,7 +942,22 @@ pub unsafe extern "C" fn render_state_snapshot_element(
             }
             None => None,
         };
-        (tree, context, space, border_box, point_in_space)
+        let rect_in_space = match rect_in_viewport {
+            Some(rect) => {
+                let rect = libgfx_rust::FloatRect {
+                    x: to_device_pixels(rect.x),
+                    y: to_device_pixels(rect.y),
+                    width: to_device_pixels(rect.width),
+                    height: to_device_pixels(rect.height),
+                };
+                let Some(rect) = rect_in_space_of_viewport_rect(&tree, &scroll_offsets, space, rect) else {
+                    return RasterizationOutcome::NotRasterized;
+                };
+                Some(rect)
+            }
+            None => None,
+        };
+        (tree, context, space, border_box, point_in_space, rect_in_space)
     };
     let mut inputs = inputs.for_frame(frozen.tree_inputs, frozen.root_background_source);
     inputs.isolated_subtree = Some(subtree);
@@ -952,14 +970,24 @@ pub unsafe extern "C" fn render_state_snapshot_element(
     let display_list = output.display_list();
 
     let geometry = geometry_inside_context(&tree, &scroll_offsets, context);
+    // NB: Given a part of the viewport, the snapshot is of that part, whatever is drawn around it.
+    let rect_in_raster = rect_in_space.map(|rect| {
+        geometry
+            .world
+            .bounds_in_root_of_rect_drawn_in(space, rect)
+            .filter(|rect| !rect.is_empty())
+            .map_or(Reach::Nothing, Reach::Within)
+    });
     let border_box_in_raster = geometry
         .world
         .bounds_in_root_of_rect_drawn_in(space, border_box)
         .filter(|rect| !rect.is_empty())
         .map_or(Reach::Nothing, Reach::Within);
-    let Reach::Within(bounds) = bounds_of_runs_inside_context(&tree, &display_list.command_runs, context, &geometry)
-        .united(border_box_in_raster)
-    else {
+    let bounds = rect_in_raster.unwrap_or_else(|| {
+        bounds_of_runs_inside_context(&tree, &display_list.command_runs, context, &geometry)
+            .united(border_box_in_raster)
+    });
+    let Reach::Within(bounds) = bounds else {
         return RasterizationOutcome::NotRasterized;
     };
     let in_css_pixels = |value: f32| CssPixels::nearest_value_for(f64::from(value) / device_pixels_per_css_pixel);

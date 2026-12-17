@@ -859,11 +859,24 @@ pub(crate) fn start_drag_and_drop(
     //    selection, then the selection would likely be the basis for this feedback; if the user is dragging an element,
     //    then that element's rendering would be used; if the drag began outside the user agent, then the platform
     //    conventions for determining the drag feedback should be used).
-    // FIXME: Base the default feedback of a dragged selection on the selection's rendering.
-    if dragged_selection.is_none() {
-        drag_data_store.set_default_feedback(source_node.and_then(|element| {
-            DragImage::default_feedback_of(element, (drag_origin.x.to_double(), drag_origin.y.to_double()))
+    let drag_origin = (drag_origin.x.to_double(), drag_origin.y.to_double());
+    if let Some((_, _, _, selection)) = &dragged_selection {
+        // SAFETY: The operation's cells of the selection are on the stack, where the conservative scan finds them, as is a
+        //         new range of a text control's selection until it is handed over.
+        let source = unsafe { dom_steps::selection_feedback_source(cx, selection.dragged_selection()) };
+        drag_data_store.set_default_feedback(source.and_then(|(element, range)| {
+            // SAFETY: The handle keeps the element alive, and the range is live, see above.
+            unsafe {
+                DragImage::selection_feedback_of(
+                    core::ptr::from_ref(element.cell()).cast_mut().cast(),
+                    range.as_ptr().cast(),
+                    drag_origin,
+                )
+            }
         }));
+    } else {
+        drag_data_store
+            .set_default_feedback(source_node.and_then(|element| DragImage::default_feedback_of(element, drag_origin)));
     }
     let feedback_document = source_node.map(|node| DomNode::from(dom_bindings::node_document(cx, node.cell())));
 

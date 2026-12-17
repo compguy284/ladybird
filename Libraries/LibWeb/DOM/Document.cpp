@@ -8004,6 +8004,16 @@ Utf16String Document::dump_display_list(Painting::DisplayListDumpOptions const& 
 
 Optional<Painting::ElementSnapshot> Document::snapshot_element(Element& element, Optional<CSSPixelSize> maximum_size, Optional<CSSPixelPoint> point_in_viewport)
 {
+    return snapshot_element_impl(element, maximum_size, point_in_viewport, Painting::ElementSnapshotContent::Rendering, {});
+}
+
+Optional<Painting::ElementSnapshot> Document::snapshot_dragged_selection(Element& element, CSSPixelPoint point_in_viewport, CSSPixelRect rect_in_viewport)
+{
+    return snapshot_element_impl(element, {}, point_in_viewport, Painting::ElementSnapshotContent::SelectionDragImage, rect_in_viewport);
+}
+
+Optional<Painting::ElementSnapshot> Document::snapshot_element_impl(Element& element, Optional<CSSPixelSize> maximum_size, Optional<CSSPixelPoint> point_in_viewport, Painting::ElementSnapshotContent content, Optional<CSSPixelRect> rect_in_viewport)
+{
     Layout::ForcedReadScope read { *this };
     update_layout(UpdateLayoutReason::RasterizeElement);
 
@@ -8026,7 +8036,7 @@ Optional<Painting::ElementSnapshot> Document::snapshot_element(Element& element,
     });
     page().compositor_host().flush_canvas_2d_stream();
 
-    return Painting::snapshot_element(read, *this, *layout_node, maximum_size, point_in_viewport);
+    return Painting::snapshot_element(read, *this, *layout_node, maximum_size, point_in_viewport, content, rect_in_viewport);
 }
 
 Utf16String Document::dump_stacking_context_tree()

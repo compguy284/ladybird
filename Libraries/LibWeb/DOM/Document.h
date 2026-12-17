@@ -1556,6 +1556,9 @@ public:
 
     Utf16String dump_display_list(Painting::DisplayListDumpOptions const&);
     Optional<Painting::ElementSnapshot> snapshot_element(Element&, Optional<CSSPixelSize> maximum_size = {}, Optional<CSSPixelPoint> point_in_viewport = {});
+    // A snapshot of the selected content that the element renders, in the part of the viewport that `rect_in_viewport`
+    // is, for the drag image of a dragged selection.
+    Optional<Painting::ElementSnapshot> snapshot_dragged_selection(Element&, CSSPixelPoint point_in_viewport, CSSPixelRect rect_in_viewport);
     Utf16String dump_stacking_context_tree();
 
     // https://www.w3.org/TR/css-properties-values-api-1/#dom-window-registeredpropertyset-slot
@@ -1614,6 +1617,8 @@ protected:
     }
 
 private:
+    Optional<Painting::ElementSnapshot> snapshot_element_impl(Element&, Optional<CSSPixelSize> maximum_size, Optional<CSSPixelPoint> point_in_viewport, Painting::ElementSnapshotContent, Optional<CSSPixelRect> rect_in_viewport);
+
     void set_extra_flag(u8 flag, bool value)
     {
         m_document_core.extra_flags = static_cast<u8>(value ? (m_document_core.extra_flags | flag) : (m_document_core.extra_flags & ~flag));

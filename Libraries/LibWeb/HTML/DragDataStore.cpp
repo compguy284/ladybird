@@ -8,8 +8,10 @@
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Compositor/CompositorConnection.h>
 #include <LibWeb/Compositor/CompositorHost.h>
+#include <LibWeb/DOM/AbstractRange.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
+#include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/HTML/HTMLCanvasElement.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
@@ -35,6 +37,7 @@ extern "C" {
 void web_drag_data_store_delete_byte_buffer(ByteBuffer*);
 bool web_drag_data_store_generate_drag_image(DOM::Element&, NativeDragImage*);
 bool web_drag_data_store_generate_default_feedback(DOM::Element&, double drag_origin_x, double drag_origin_y, NativeDragImage*);
+bool web_drag_data_store_generate_selection_feedback(DOM::Element&, DOM::AbstractRange&, double drag_origin_x, double drag_origin_y, NativeDragImage*);
 bool web_drag_data_store_compositor_context(DOM::Document const&, u64* context_id, double* device_pixels_per_css_pixel);
 }
 
@@ -113,6 +116,42 @@ bool web_drag_data_store_generate_default_feedback(DOM::Element& element, double
         maximum_size = CSSPixelSize { MAXIMUM_IMAGE_DIMENSION, MAXIMUM_IMAGE_DIMENSION };
     CSSPixelPoint drag_origin { CSSPixels(drag_origin_x), CSSPixels(drag_origin_y) };
     auto snapshot = element.document().snapshot_element(element, maximum_size, drag_origin);
+    if (!snapshot.has_value())
+        return false;
+    *image = hand_over(snapshot->snapshot, snapshot->size, snapshot->point_in_raster);
+    return true;
+}
+
+// https://html.spec.whatwg.org/multipage/dnd.html#drag-data-store-default-feedback
+// INTEROP: Like Blink and Gecko, the default feedback of a dragged selection is the selected content as it renders, but
+//          without the highlight of the selection and the backgrounds behind it, cut to the part that is in the viewport.
+//          The range is the selected content, and the element the one that contains it, or the text control whose
+//          selection it is.
+bool web_drag_data_store_generate_selection_feedback(DOM::Element& element, DOM::AbstractRange& range, double drag_origin_x, double drag_origin_y, NativeDragImage* image)
+{
+    auto& document = element.document();
+    auto navigable = document.navigable();
+    if (!navigable)
+        return false;
+
+    // NB: The image is of the part of the viewport that the rectangles of the selection cover.
+    Vector<CSSPixelRect> client_rects;
+    DOM::RustFFI::rust_dom_range_client_rects(&range, &client_rects, [](void* client_rects, DOM::RustFFI::ClientRect rect) {
+        static_cast<Vector<CSSPixelRect>*>(client_rects)->append({ CSSPixels(rect.x), CSSPixels(rect.y), CSSPixels(rect.width), CSSPixels(rect.height) });
+    });
+    CSSPixelRect viewport_rect { {}, navigable->viewport_rect().size() };
+    Optional<CSSPixelRect> bounds;
+    for (auto rect : client_rects) {
+        rect.intersect(viewport_rect);
+        if (rect.is_empty())
+            continue;
+        bounds = bounds.has_value() ? bounds->united(rect) : rect;
+    }
+    if (!bounds.has_value())
+        return false;
+
+    CSSPixelPoint drag_origin { CSSPixels(drag_origin_x), CSSPixels(drag_origin_y) };
+    auto snapshot = document.snapshot_dragged_selection(element, drag_origin, *bounds);
     if (!snapshot.has_value())
         return false;
     *image = hand_over(snapshot->snapshot, snapshot->size, snapshot->point_in_raster);

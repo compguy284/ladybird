@@ -148,6 +148,10 @@ fn highlight_layers_for_fragment<O: Observer>(
         .collect();
     layers.dedup();
     layers.extend(BUILT_IN_HIGHLIGHT_LAYERS);
+    // NB: The drag image of a dragged selection shows the selected text as it would be without the selection.
+    if recorder.inputs.paints_selection_drag_image {
+        layers.retain(|layer| *layer != HighlightLayer::BuiltIn(HighlightPseudoElement::Selection));
+    }
     layers
 }
 
@@ -365,6 +369,23 @@ fn compute_render_spans<O: Observer>(
         let inherited_text = parent_style.inherited_text();
         let text_color = inherited_text.webkit_text_fill_color;
 
+        // NB: The drag image of a dragged selection shows only the selected part of each fragment.
+        let selected = if recorder.inputs.paints_selection_drag_image {
+            let selected = highlight_offsets_for_fragment(
+                recorder,
+                HighlightLayer::BuiltIn(HighlightPseudoElement::Selection),
+                fragment,
+            );
+            let (Some(first), Some(last)) = (selected.first(), selected.last()) else {
+                continue;
+            };
+            Some(SelectionOffsets {
+                start: first.start,
+                end: last.end,
+            })
+        } else {
+            None
+        };
         let mut highlights = Vec::new();
         for layer in highlight_layers_for_fragment(recorder, fragment) {
             let ranges = highlight_offsets_for_fragment(recorder, layer, fragment);
@@ -378,8 +399,8 @@ fn compute_render_spans<O: Observer>(
         if highlights.is_empty() {
             spans.push(RenderSpan {
                 fragment_index,
-                start_code_unit: 0,
-                end_code_unit: fragment.length_in_code_units(),
+                start_code_unit: selected.map_or(0, |selected| selected.start),
+                end_code_unit: selected.map_or(fragment.length_in_code_units(), |selected| selected.end),
                 text_color,
                 shadow_layers: text_shadow_layers(parent_style),
                 highlights: Vec::new(),
@@ -389,6 +410,7 @@ fn compute_render_spans<O: Observer>(
         }
 
         let mut boundaries = vec![0, fragment.length_in_code_units()];
+        boundaries.extend(selected.iter().flat_map(|selected| [selected.start, selected.end]));
         for (_, ranges, _) in &highlights {
             boundaries.extend(ranges.iter().flat_map(|offsets| [offsets.start, offsets.end]));
         }
@@ -400,6 +422,9 @@ fn compute_render_spans<O: Observer>(
         let mut next_ranges = vec![0usize; highlights.len()];
         for piece in boundaries.windows(2) {
             let (start, end) = (piece[0], piece[1]);
+            if selected.is_some_and(|selected| start < selected.start || end > selected.end) {
+                continue;
+            }
             let mut span = RenderSpan {
                 fragment_index,
                 start_code_unit: start,
@@ -662,10 +687,13 @@ pub(crate) fn paint_fragments<O: Observer>(recorder: &mut PaintRecorder<'_, O>, 
         if text.webkit_text_stroke_width <= 0.0 {
             continue;
         }
+        // NB: The spans of a fragment cover all of it, except in the drag image of a dragged selection.
         let normal_span = RenderSpan {
             fragment_index: span.fragment_index,
-            start_code_unit: 0,
-            end_code_unit: fragment.length_in_code_units(),
+            start_code_unit: fragment_spans.first().map_or(0, |span| span.start_code_unit),
+            end_code_unit: fragment_spans
+                .last()
+                .map_or(fragment.length_in_code_units(), |span| span.end_code_unit),
             text_color: text.webkit_text_fill_color,
             shadow_layers: Vec::new(),
             highlights: Vec::new(),

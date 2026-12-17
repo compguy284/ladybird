@@ -164,7 +164,10 @@ fn paint_box_phase<O: Observer>(recorder: &mut PaintRecorder<'_, O>, paintable: 
                 recorder.source.node_style_if_live(paintable).is_some_and(|style| {
                     style.content_visibility() == crate::css::css_enums::content_visibility::HIDDEN
                 }) && !crate::layout::node_facts::kind_is_non_devolvable_widget(kind);
-            if phase == PaintPhase::Foreground && !skips_contents {
+            // NB: The drag image of a dragged selection shows only the replaced elements that are selected.
+            let is_left_out_of_drag_image =
+                recorder.inputs.paints_selection_drag_image && recorder.data(paintable).selection_state == 0;
+            if phase == PaintPhase::Foreground && !skips_contents && !is_left_out_of_drag_image {
                 match kind {
                     NodeKind::ImageBox => replaced::paint_image_foreground(recorder, paintable),
                     NodeKind::CanvasBox => replaced::paint_canvas_foreground(recorder, paintable),

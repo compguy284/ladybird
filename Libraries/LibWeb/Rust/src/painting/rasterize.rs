@@ -410,6 +410,16 @@ pub(crate) fn context_around_subtree(
     ContextRef { spatial, clip, effect }
 }
 
+/// The bounds in the coordinates of `space` of `rect`, a rect in the viewport in device pixels.
+pub(crate) fn rect_in_space_of_viewport_rect(
+    tree: &VisualContextTree,
+    scroll_offsets: &[FloatPoint],
+    space: SpatialNodeIndex,
+    rect: FloatRect,
+) -> Option<FloatRect> {
+    WorldTransforms::new(tree, scroll_offsets, None).bounds_in_space_of_root_rect(space, rect)
+}
+
 pub(crate) fn point_in_space_of_viewport_point(
     tree: &VisualContextTree,
     scroll_offsets: &[FloatPoint],

@@ -56,6 +56,14 @@ struct InspectorOverlayInputs {
     Optional<CSSPixelRect> caret_debug_rect;
 };
 
+enum class ElementSnapshotContent : u8 {
+    // What the box renders.
+    Rendering,
+    // The drag image of a dragged selection: the selected content that the box renders in its foreground, without the
+    // highlight of the selection, and none of its backgrounds, borders, outlines, or overlays.
+    SelectionDragImage,
+};
+
 struct ElementSnapshot {
     Compositor::Snapshot snapshot;
     CSSPixelSize size;
@@ -68,7 +76,8 @@ struct ElementSnapshot {
 WEB_API Optional<DisplayListRecording> start_rust_display_list_recording(Layout::BegunRead const&, DOM::Document&, u64 visual_context_tree_structural_epoch, Optional<Gfx::Color> surface_clear_color, PaintCommandCacheMode, HTML::PaintConfig const&, InspectorOverlayInputs const&, Optional<Compositor::FlightPresentation> committed = {});
 // Has the compositor keep a snapshot of the box `layout_node` of the document alone, scaled down to fit in
 // `maximum_size`, if given. Returns the snapshot, its size after that scale, and where `point_in_viewport` lands in it.
-WEB_API Optional<ElementSnapshot> snapshot_element(Layout::BegunRead const&, DOM::Document&, Layout::Node const&, Optional<CSSPixelSize> maximum_size = {}, Optional<CSSPixelPoint> point_in_viewport = {});
+// Given `rect_in_viewport`, the snapshot is of that part of the viewport instead of the bounds of what the box draws.
+WEB_API Optional<ElementSnapshot> snapshot_element(Layout::BegunRead const&, DOM::Document&, Layout::Node const&, Optional<CSSPixelSize> maximum_size = {}, Optional<CSSPixelPoint> point_in_viewport = {}, ElementSnapshotContent = ElementSnapshotContent::Rendering, Optional<CSSPixelRect> rect_in_viewport = {});
 // Commits the navigable's next frame, which keeps the display list the compositor has, to the render owner, which
 // presents it with `presentation` beside the event loop.
 WEB_API void commit_unrecorded_frame(Layout::BegunRead const&, DOM::Document&, Compositor::FlightPresentation presentation);

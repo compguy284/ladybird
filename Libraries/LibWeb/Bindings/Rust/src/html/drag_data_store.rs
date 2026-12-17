@@ -39,6 +39,16 @@ unsafe extern "C" {
         drag_origin_y: f64,
         image: &mut NativeDragImage,
     ) -> bool;
+    /// The drag data store default feedback for a drag of a selection that started at the point, in the coordinates of the
+    /// viewport: an image of the selected content, the range, as it renders in the element. Answers false if none of the
+    /// selected content is in the viewport.
+    fn web_drag_data_store_generate_selection_feedback(
+        element: *mut c_void,
+        range: *mut c_void,
+        drag_origin_x: f64,
+        drag_origin_y: f64,
+        image: &mut NativeDragImage,
+    ) -> bool;
     fn web_drag_data_store_compositor_context(
         document: *mut c_void,
         context_id: &mut u64,
@@ -141,6 +151,22 @@ impl DragImage {
         // SAFETY: The element is live.
         Self::generate(|image| unsafe {
             web_drag_data_store_generate_default_feedback(element.as_ptr(), drag_origin.0, drag_origin.1, image)
+        })
+    }
+
+    /// The default feedback of a dragged selection, the range, whose selected content the element renders.
+    ///
+    /// # Safety
+    ///
+    /// The element and the range must be live.
+    pub(super) unsafe fn selection_feedback_of(
+        element: *mut c_void,
+        range: *mut c_void,
+        drag_origin: (f64, f64),
+    ) -> Option<Self> {
+        // SAFETY: Guaranteed by the caller.
+        Self::generate(|image| unsafe {
+            web_drag_data_store_generate_selection_feedback(element, range, drag_origin.0, drag_origin.1, image)
         })
     }
 
