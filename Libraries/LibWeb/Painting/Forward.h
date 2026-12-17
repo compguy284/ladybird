@@ -11,6 +11,7 @@
 
 namespace Web::Painting {
 
+enum class ElementSnapshotContent : u8;
 struct DisplayListRecording;
 
 }

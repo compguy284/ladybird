@@ -279,12 +279,12 @@ Optional<Snapshot> CompositorHost::snapshot_image(Layout::RustFFI::FfiImageRaste
     return Snapshot { *connection, token };
 }
 
-Optional<Snapshot> CompositorHost::snapshot_element(DOM::Element const& element, Layout::RustFFI::DocumentHost const& document_host, Layout::BegunRead const& read, Layout::RustFFI::FfiRecordingInputs const& inputs, Optional<CSSPixelSize> maximum_size, Optional<CSSPixelPoint> point_in_viewport, CSSPixelSize& size, CSSPixelPoint& point_in_raster) const
+Optional<Snapshot> CompositorHost::snapshot_element(DOM::Element const& element, Layout::RustFFI::DocumentHost const& document_host, Layout::BegunRead const& read, Layout::RustFFI::FfiRecordingInputs const& inputs, Optional<CSSPixelSize> maximum_size, Optional<CSSPixelPoint> point_in_viewport, Optional<CSSPixelRect> rect_in_viewport, CSSPixelSize& size, CSSPixelPoint& point_in_raster) const
 {
     auto* connection = compositor_connection();
     if (!connection)
         return {};
-    auto token = Layout::RustFFI::render_state_snapshot_element(connection, &element, &document_host, &read, inputs, maximum_size.has_value() ? &*maximum_size : nullptr, point_in_viewport.has_value() ? &*point_in_viewport : nullptr, &size, &point_in_raster);
+    auto token = Layout::RustFFI::render_state_snapshot_element(connection, &element, &document_host, &read, inputs, maximum_size.has_value() ? &*maximum_size : nullptr, point_in_viewport.has_value() ? &*point_in_viewport : nullptr, rect_in_viewport.has_value() ? &*rect_in_viewport : nullptr, &size, &point_in_raster);
     if (!token)
         return {};
     return Snapshot { *connection, token };

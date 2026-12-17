@@ -1,0 +1,12 @@
+== Selection of a word in the middle of a line
+size of the selection: true
+where the selection is, under the pointer: true
+shows the text: true
+shows only the text, without highlight or background: true
+drag image after the drop: null
+== Selection in a text input
+size of the selection: true
+where the selection is, under the pointer: true
+shows the text: true
+shows only the text, without highlight or background: true
+drag image after the drop: null

@@ -14,6 +14,7 @@ use libweb_rust::compositor::connection::CompositorConnection;
 use std::rc::Rc;
 
 use ak::{Utf16FlyString, Utf16String};
+use libcompositing_rust::css_pixels::{CssPixelRect, FfiCssPixelRect};
 use libcompositing_rust::ipc_types::compositor_web_content_server::messages::{ReleaseSnapshot, ShowDragImage};
 use libgfx_rust::{FloatPoint, FloatSize, IntPoint};
 use libjs_rust::api::{Gc, Realm, Utf16View, Vm};
@@ -37,6 +38,17 @@ unsafe extern "C" {
     #[expect(improper_ctypes, reason = "C++ holds the connection opaque, by pointer")]
     fn web_drag_data_store_generate_default_feedback(
         element: *mut c_void,
+        drag_origin_x: f64,
+        drag_origin_y: f64,
+        image: &mut NativeDragImage,
+    ) -> bool;
+    /// The drag data store default feedback for a drag of a selection that started at the point, in the coordinates of the
+    /// viewport: an image of the selected content in the part of the viewport given, as it renders in the element. Answers
+    /// false if the element has no rendering.
+    #[expect(improper_ctypes, reason = "C++ holds the connection opaque, by pointer")]
+    fn web_drag_data_store_generate_selection_feedback(
+        element: *mut c_void,
+        rect_in_viewport: &FfiCssPixelRect,
         drag_origin_x: f64,
         drag_origin_y: f64,
         image: &mut NativeDragImage,
@@ -136,6 +148,25 @@ impl DragImage {
         // SAFETY: The element is live.
         Self::generate(|image| unsafe {
             web_drag_data_store_generate_default_feedback(element.as_ptr(), drag_origin.0, drag_origin.1, image)
+        })
+    }
+
+    /// The default feedback of a dragged selection, whose selected content the element renders in the part of the
+    /// viewport given.
+    pub(super) fn selection_feedback_of(
+        element: DomNode,
+        rect_in_viewport: CssPixelRect,
+        drag_origin: (f64, f64),
+    ) -> Option<Self> {
+        // SAFETY: The element is live.
+        Self::generate(|image| unsafe {
+            web_drag_data_store_generate_selection_feedback(
+                element.as_ptr(),
+                &rect_in_viewport.into(),
+                drag_origin.0,
+                drag_origin.1,
+                image,
+            )
         })
     }
 

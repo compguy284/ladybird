@@ -879,7 +879,8 @@ unsafe fn record_isolated(
 /// compositor keep a snapshot of it, without the transforms, effects and clips around the box. Answers the token that
 /// names it, or 0 if there is none. The snapshot covers the box and what it draws, scaled down to fit in
 /// `maximum_size`, if given, and in 8192 device pixels on a side. Answers the snapshot's size in `out_size` and where
-/// `point_in_viewport`, if given, lands in it in `out_point`, in CSS pixels. The recording is not published.
+/// `point_in_viewport`, if given, lands in it in `out_point`, in CSS pixels. Given `rect_in_viewport`, the snapshot
+/// covers that part of the viewport instead. The recording is not published.
 ///
 /// # Safety
 ///
@@ -894,6 +895,7 @@ pub unsafe extern "C" fn render_state_snapshot_element(
     inputs: crate::painting::host::FfiRecordingInputs,
     maximum_size: Option<&crate::layout::used_values::FfiCssPixelSize>,
     point_in_viewport: Option<&crate::layout::used_values::FfiCssPixelPoint>,
+    rect_in_viewport: Option<&crate::layout::used_values::FfiCssPixelRect>,
     out_size: &mut crate::layout::used_values::FfiCssPixelSize,
     out_point: &mut crate::layout::used_values::FfiCssPixelPoint,
 ) -> u64 {
@@ -902,7 +904,7 @@ pub unsafe extern "C" fn render_state_snapshot_element(
     let Some(subtree) = row_of_element(host, read, element) else {
         return 0;
     };
-    use crate::painting::rasterize::point_in_space_of_viewport_point;
+    use crate::painting::rasterize::{point_in_space_of_viewport_point, rect_in_space_of_viewport_rect};
     use libcompositing_rust::display_list::raster_inside_context::{
         MAXIMUM_SNAPSHOT_LENGTH, RasterInsideContext, geometry_inside_context,
     };
@@ -933,6 +935,28 @@ pub unsafe extern "C" fn render_state_snapshot_element(
         ..
     } = recording;
     let to_device_pixels = |value: CssPixels| (value.to_double() * device_pixels_per_css_pixel) as f32;
+    // NB: Given a part of the viewport, the snapshot is of that part, whatever is drawn around it.
+    let bounds = if let Some(rect) = rect_in_viewport {
+        let rect = libgfx_rust::FloatRect {
+            x: to_device_pixels(rect.x),
+            y: to_device_pixels(rect.y),
+            width: to_device_pixels(rect.width),
+            height: to_device_pixels(rect.height),
+        };
+        let Some(rect) = rect_in_space_of_viewport_rect(&tree, &scroll_offsets, space, rect) else {
+            return 0;
+        };
+        let Some(rect) = geometry_inside_context(&tree, &scroll_offsets, context)
+            .world
+            .bounds_in_root_of_rect_drawn_in(space, rect)
+            .filter(|rect| !rect.is_empty())
+        else {
+            return 0;
+        };
+        rect
+    } else {
+        bounds
+    };
     let in_css_pixels = |value: f32| CssPixels::nearest_value_for(f64::from(value) / device_pixels_per_css_pixel);
     let rect = CssPixelRect {
         x: in_css_pixels(bounds.x),

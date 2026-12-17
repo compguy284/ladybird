@@ -36,6 +36,7 @@ extern "C" {
 void web_drag_data_store_delete_byte_buffer(ByteBuffer*);
 bool web_drag_data_store_generate_drag_image(DOM::Element&, NativeDragImage*);
 bool web_drag_data_store_generate_default_feedback(DOM::Element&, double drag_origin_x, double drag_origin_y, NativeDragImage*);
+bool web_drag_data_store_generate_selection_feedback(DOM::Element&, CSSPixelRect const& rect_in_viewport, double drag_origin_x, double drag_origin_y, NativeDragImage*);
 }
 
 void web_drag_data_store_delete_byte_buffer(ByteBuffer* owner)
@@ -113,6 +114,22 @@ bool web_drag_data_store_generate_default_feedback(DOM::Element& element, double
         maximum_size = CSSPixelSize { MAXIMUM_IMAGE_DIMENSION, MAXIMUM_IMAGE_DIMENSION };
     CSSPixelPoint drag_origin { CSSPixels(drag_origin_x), CSSPixels(drag_origin_y) };
     auto snapshot = element.document().snapshot_element(element, maximum_size, drag_origin);
+    if (!snapshot.has_value())
+        return false;
+    *image = hand_over(snapshot->snapshot, snapshot->size, snapshot->point_in_raster);
+    return true;
+}
+
+// https://html.spec.whatwg.org/multipage/dnd.html#drag-data-store-default-feedback
+// INTEROP: Like Blink and Gecko, the default feedback of a dragged selection is the selected content as it renders, but
+//          without the highlight of the selection and the backgrounds behind it, cut to the part that is in the viewport.
+//          The rect is the part of the viewport that the selected content covers, and the element the one that contains
+//          it, or the text control whose selection it is.
+bool web_drag_data_store_generate_selection_feedback(DOM::Element& element, CSSPixelRect const& rect_in_viewport, double drag_origin_x, double drag_origin_y, NativeDragImage* image)
+{
+    auto& document = element.document();
+    CSSPixelPoint drag_origin { CSSPixels(drag_origin_x), CSSPixels(drag_origin_y) };
+    auto snapshot = document.snapshot_dragged_selection(element, drag_origin, rect_in_viewport);
     if (!snapshot.has_value())
         return false;
     *image = hand_over(snapshot->snapshot, snapshot->size, snapshot->point_in_raster);

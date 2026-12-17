@@ -140,7 +140,7 @@ public:
     // compositor makes none.
     Optional<Snapshot> snapshot_image(Layout::RustFFI::FfiImageRasterization const&, Gfx::IntSize) const;
     void capture_view_transition_image(DOM::Element const&, Layout::RustFFI::DocumentHost const&, Layout::BegunRead const&, Layout::RustFFI::FfiRecordingInputs const&, bool is_document_element, void* image) const;
-    Optional<Snapshot> snapshot_element(DOM::Element const&, Layout::RustFFI::DocumentHost const&, Layout::BegunRead const&, Layout::RustFFI::FfiRecordingInputs const&, Optional<CSSPixelSize> maximum_size, Optional<CSSPixelPoint> point_in_viewport, CSSPixelSize& size, CSSPixelPoint& point_in_raster) const;
+    Optional<Snapshot> snapshot_element(DOM::Element const&, Layout::RustFFI::DocumentHost const&, Layout::BegunRead const&, Layout::RustFFI::FfiRecordingInputs const&, Optional<CSSPixelSize> maximum_size, Optional<CSSPixelPoint> point_in_viewport, Optional<CSSPixelRect> rect_in_viewport, CSSPixelSize& size, CSSPixelPoint& point_in_raster) const;
 
 protected:
     CompositorHost();

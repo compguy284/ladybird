@@ -262,14 +262,15 @@ Optional<DisplayListRecording> start_rust_display_list_recording(Layout::BegunRe
     return recording;
 }
 
-Optional<ElementSnapshot> snapshot_element(Layout::BegunRead const& read, DOM::Element& element, Optional<CSSPixelSize> maximum_size, Optional<CSSPixelPoint> point_in_viewport)
+Optional<ElementSnapshot> snapshot_element(Layout::BegunRead const& read, DOM::Element& element, Optional<CSSPixelSize> maximum_size, Optional<CSSPixelPoint> point_in_viewport, ElementSnapshotContent content, Optional<CSSPixelRect> rect_in_viewport)
 {
     auto& document = element.document();
     auto paint_config = document.navigable()->stamp_paint_config({ .records_whole_document = true });
-    auto const inputs = recording_inputs(read, document, {}, PaintCommandCacheMode::ReadOnly, paint_config);
+    auto inputs = recording_inputs(read, document, {}, PaintCommandCacheMode::ReadOnly, paint_config);
+    inputs.paints_selection_drag_image = content == ElementSnapshotContent::SelectionDragImage;
     CSSPixelSize size;
     CSSPixelPoint point_in_raster;
-    auto snapshot = document.page().compositor_host().snapshot_element(element, *document.render_host(), read, inputs, maximum_size, point_in_viewport, size, point_in_raster);
+    auto snapshot = document.page().compositor_host().snapshot_element(element, *document.render_host(), read, inputs, maximum_size, point_in_viewport, rect_in_viewport, size, point_in_raster);
     if (!snapshot.has_value())
         return {};
     return ElementSnapshot {

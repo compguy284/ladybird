@@ -582,6 +582,9 @@ public:
     // https://drafts.csswg.org/css-view-transitions-1/#capture-the-image
     void capture_view_transition_image(Element&, bool is_document_element, void* image);
     Optional<Painting::ElementSnapshot> snapshot_element(Element&, Optional<CSSPixelSize> maximum_size = {}, Optional<CSSPixelPoint> point_in_viewport = {});
+    // A snapshot of the selected content that the element renders, in the part of the viewport that `rect_in_viewport`
+    // is, for the drag image of a dragged selection.
+    Optional<Painting::ElementSnapshot> snapshot_dragged_selection(Element&, CSSPixelPoint point_in_viewport, CSSPixelRect rect_in_viewport);
 
     bool content_blocking_enabled() const;
 
@@ -617,6 +620,8 @@ private:
     // Brings what a recording of the element alone reads up to date. False for an element without a box to
     // record.
     bool prepare_to_record_element(Layout::BegunRead const&, Element&);
+
+    Optional<Painting::ElementSnapshot> snapshot_element_impl(Element&, Optional<CSSPixelSize> maximum_size, Optional<CSSPixelPoint> point_in_viewport, Painting::ElementSnapshotContent, Optional<CSSPixelRect> rect_in_viewport);
 
     // Records the document's viewport for the host to publish, or, given `committed`, commits the recording.
     Optional<Painting::DisplayListRecording> start_recording(Layout::BegunRead const&, HTML::PaintConfig, Painting::PaintCommandCacheMode, Optional<Compositor::FlightPresentation>&& committed);

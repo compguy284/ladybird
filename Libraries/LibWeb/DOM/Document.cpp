@@ -1672,12 +1672,22 @@ bool Document::prepare_to_record_element(Layout::BegunRead const& read, Element&
 
 Optional<Painting::ElementSnapshot> Document::snapshot_element(Element& element, Optional<CSSPixelSize> maximum_size, Optional<CSSPixelPoint> point_in_viewport)
 {
+    return snapshot_element_impl(element, maximum_size, point_in_viewport, Painting::ElementSnapshotContent::Rendering, {});
+}
+
+Optional<Painting::ElementSnapshot> Document::snapshot_dragged_selection(Element& element, CSSPixelPoint point_in_viewport, CSSPixelRect rect_in_viewport)
+{
+    return snapshot_element_impl(element, {}, point_in_viewport, Painting::ElementSnapshotContent::SelectionDragImage, rect_in_viewport);
+}
+
+Optional<Painting::ElementSnapshot> Document::snapshot_element_impl(Element& element, Optional<CSSPixelSize> maximum_size, Optional<CSSPixelPoint> point_in_viewport, Painting::ElementSnapshotContent content, Optional<CSSPixelRect> rect_in_viewport)
+{
     Layout::ForcedReadScope read { *this };
     update_layout(UpdateLayoutReason::RasterizeElement);
 
     if (!prepare_to_record_element(read, element))
         return {};
-    return Painting::snapshot_element(read, element, maximum_size, point_in_viewport);
+    return Painting::snapshot_element(read, element, maximum_size, point_in_viewport, content, rect_in_viewport);
 }
 
 void Document::capture_view_transition_image(Element& element, bool is_document_element, void* image)

@@ -88,6 +88,9 @@ pub(crate) struct RecordingInputs {
     /// Has the nested frames show images instead of what their compositor contexts show, which only a frame of the
     /// compositor draws.
     pub shown_frames: Option<std::sync::Arc<ShownFrames>>,
+    /// Records the drag image of a dragged selection: what the boxes draw in their foreground, without the highlight
+    /// of the selection, and none of their backgrounds, borders, outlines, or overlays.
+    pub paints_selection_drag_image: bool,
     /// Notes beside the records which box and phase recorded each and the text each glyph run draws, for the display
     /// list dump.
     pub notes_record_origins: bool,
