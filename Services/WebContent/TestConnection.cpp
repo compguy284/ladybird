@@ -61,6 +61,8 @@ void TestConnection::reset_state_for_testing(Web::PageId page_id)
         page->page().local_traversable()->reset_navigation_rate_limit_for_testing();
         // A test that sets a preferred color scheme may never put it back, and the override outlives the document.
         page->page().set_preferred_color_scheme_override_for_testing({});
+        // So may a test that presents the page on the print media type.
+        page->page().set_media_type(Web::CSS::MediaType::Screen);
         // So may a test that changes how long images wait before they are decoded smaller, which is process-wide.
         if (auto* compositor = page->page().has_compositor_host() ? page->page().compositor_host().compositor_connection() : nullptr)
             compositor->set_delay_before_decoding_still_images_smaller_for_testing({});

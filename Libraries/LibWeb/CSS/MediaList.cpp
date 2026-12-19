@@ -52,6 +52,7 @@ static Parser::ValueParserFFI::MediaFeatureEnvironment media_feature_environment
         .prefers_reduced_motion = page.preferred_motion() == PreferredMotion::Reduce,
         .device_pixel_ratio = window.device_pixel_ratio(),
         .scripting_is_enabled = document.is_scripting_enabled(),
+        .is_paged = page.media_type() == MediaType::Print,
     };
 }
 

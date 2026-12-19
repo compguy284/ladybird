@@ -2960,9 +2960,14 @@ fn evaluate_container_expression_in(
 }
 
 fn evaluate_media_query(query: &MediaQuery, environment: MediaEnvironment<'_>) -> MatchResult {
+    // https://drafts.csswg.org/mediaqueries-5/#media-types
+    // A document is presented on print media while it is presented on pages, and on a screen otherwise.
+    let is_print = environment.features.is_some_and(|features| features.is_paged);
     let media_type_matches = query.media_type.as_ref().is_none_or(|media_type| {
-        equals_ascii_case_insensitive(media_type.units(), b"all")
-            || equals_ascii_case_insensitive(media_type.units(), b"screen")
+        let media_type = media_type.units();
+        equals_ascii_case_insensitive(media_type, b"all")
+            || (equals_ascii_case_insensitive(media_type, b"screen") && !is_print)
+            || (equals_ascii_case_insensitive(media_type, b"print") && is_print)
     });
     let result = match &query.condition {
         _ if !media_type_matches => MatchResult::False,
@@ -3331,6 +3336,29 @@ mod tests {
 
         assert!(!matches(false, "(dynamic-range: high)"));
         assert!(matches(false, "(dynamic-range: standard)"));
+    }
+
+    #[test]
+    fn media_types_match_the_medium_the_document_is_presented_on() {
+        let matches = |is_paged, source: &str| {
+            let queries = parse_media_query_list(source.as_bytes(), &resolve_query_feature).unwrap();
+            let features = MediaFeatureEnvironment {
+                is_paged,
+                ..Default::default()
+            };
+            evaluate_media_query(&queries[0], MediaEnvironment::new(Some(&features))) == MatchResult::True
+        };
+
+        for query in ["all", "screen", "only screen", "not print"] {
+            assert!(matches(false, query), "{query}");
+            assert_eq!(matches(true, query), query == "all", "{query}");
+        }
+        for query in ["print", "only print", "not screen"] {
+            assert!(matches(true, query), "{query}");
+            assert!(!matches(false, query), "{query}");
+        }
+        assert!(!matches(false, "tv"));
+        assert!(!matches(true, "tv"));
     }
 
     #[test]

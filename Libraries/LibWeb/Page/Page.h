@@ -46,6 +46,7 @@
 #include <LibURL/Origin.h>
 #include <LibURL/URL.h>
 #include <LibWeb/Bindings/AgentType.h>
+#include <LibWeb/CSS/MediaType.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
@@ -281,6 +282,10 @@ public:
     CSSPixelRect web_exposed_screen_area() const;
     CSSPixelRect web_exposed_available_screen_area() const;
     CSS::PreferredColorScheme preferred_color_scheme() const;
+    // The media type that the documents of the page are presented on, which is print while they are laid out for
+    // printing.
+    CSS::MediaType media_type() const { return m_media_type; }
+    void set_media_type(CSS::MediaType);
     void set_preferred_color_scheme_override_for_testing(Optional<CSS::PreferredColorScheme> color_scheme) { m_preferred_color_scheme_override_for_testing = color_scheme; }
     CSS::PreferredContrast preferred_contrast() const;
     CSS::PreferredMotion preferred_motion() const;
@@ -632,6 +637,7 @@ private:
     bool m_listen_for_dom_mutations { false };
     bool m_accessibility_interested { false };
     Optional<CSS::PreferredColorScheme> m_preferred_color_scheme_override_for_testing;
+    CSS::MediaType m_media_type { CSS::MediaType::Screen };
     bool m_force_dark_for_local_roots { false };
 
     bool m_compositor_lost { false };

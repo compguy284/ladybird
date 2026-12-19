@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<style>
+    #rule { color: rgb(0, 0, 255); }
+    @media print { #rule { color: rgb(255, 0, 0); } }
+    @media not print { #negated { color: rgb(0, 128, 0); } }
+    @media only screen { #screen { color: rgb(0, 128, 0); } }
+    @media print and (overflow-block: paged) and (overflow-inline: none) and (update: none) {
+        #features { color: rgb(255, 0, 0); }
+    }
+    @function --medium() {
+        result: screen;
+        @media print { result: print; }
+    }
+    #function { --medium: --medium(); }
+</style>
+<style media="print">
+    #sheet { color: rgb(255, 0, 0); }
+</style>
+<div id="rule"></div>
+<div id="negated"></div>
+<div id="screen"></div>
+<div id="features"></div>
+<div id="sheet"></div>
+<div id="function"></div>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const iframe = document.createElement("iframe");
+        const loaded = new Promise(resolve => iframe.addEventListener("load", resolve, { once: true }));
+        iframe.srcdoc = "<style>@media print { body { color: rgb(255, 0, 0); } }</style><body>";
+        document.body.append(iframe);
+        await loaded;
+
+        const print = matchMedia("print");
+        const screen = matchMedia("screen");
+        const changes = [];
+        print.addEventListener("change", event => changes.push(`${event.media} matches: ${event.matches}`));
+
+        const report = label => {
+            println(`${label}:`);
+            for (const id of ["rule", "negated", "screen", "features", "sheet"])
+                println(`  #${id} color: ${getComputedStyle(document.getElementById(id)).color}`);
+            println(`  --medium(): ${getComputedStyle(document.getElementById("function")).getPropertyValue("--medium")}`);
+            println(`  iframe body color: ${iframe.contentWindow.getComputedStyle(iframe.contentDocument.body).color}`);
+        };
+        // NB: Media query lists are evaluated again at the next rendering opportunity.
+        const reportMediaQueryLists = async () => {
+            await nextFrame();
+            await nextFrame();
+            println(`  matchMedia("print").matches: ${print.matches}`);
+            println(`  matchMedia("screen").matches: ${screen.matches}`);
+        };
+        const nextFrame = () => new Promise(resolve => requestAnimationFrame(() => resolve()));
+
+        report("screen");
+        await reportMediaQueryLists();
+
+        internals.setMediaType("print");
+        report("print");
+        await reportMediaQueryLists();
+
+        internals.setMediaType("screen");
+        report("screen again");
+        await reportMediaQueryLists();
+
+        println(`change events: ${JSON.stringify(changes)}`);
+
+        try {
+            internals.setMediaType("tv");
+        } catch (error) {
+            println(`unknown media type: ${error.name}`);
+        }
+    });
+</script>

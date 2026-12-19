@@ -73,6 +73,7 @@ use crate::css::font_computer::FontComputerRef;
 use crate::css::font_face::FontFace;
 use crate::dom::abstract_range::cell_of_range;
 use crate::dom::document::{CppDocument, document_of};
+use crate::dom::document_or_shadow_root::invalid_selectors;
 use crate::dom::document_or_shadow_root::query_selector_all_nodes;
 use crate::dom::element::CppElement;
 use crate::dom::event::AnyEvent;
@@ -424,6 +425,7 @@ unsafe extern "C" {
     fn web_internals_screen_wake_lock_active(window: *mut c_void) -> bool;
     fn web_internals_set_user_style(window: *mut c_void, source: usize);
     fn web_internals_set_preferred_color_scheme(window: *mut c_void, color_scheme: usize);
+    fn web_internals_set_media_type(window: *mut c_void, print: bool);
     fn web_internals_set_page_focus(window: *mut c_void, has_focus: bool);
     fn web_internals_freeze_page(window: *mut c_void);
     fn web_internals_resume_page(window: *mut c_void);
@@ -4251,6 +4253,19 @@ impl Internals {
     ) -> WebIdlResult<()> {
         // SAFETY: The window is live, and the color_scheme is lent for the call.
         unsafe { web_internals_set_preferred_color_scheme(self.window.as_ptr(), color_scheme.raw_identity()) };
+        Ok(())
+    }
+
+    pub(crate) fn set_media_type(&self, _: &BrandedCallContext<'_>, media_type: Utf16String) -> WebIdlResult<()> {
+        let print = if media_type == "screen" {
+            false
+        } else if media_type == "print" {
+            true
+        } else {
+            return Err(Exception::dom("SyntaxError", "Unknown media type"));
+        };
+        // SAFETY: The window is live.
+        unsafe { web_internals_set_media_type(self.window.as_ptr(), print) };
         Ok(())
     }
 

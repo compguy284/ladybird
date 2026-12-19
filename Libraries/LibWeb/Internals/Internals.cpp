@@ -1223,6 +1223,11 @@ void web_internals_set_preferred_color_scheme(HTML::Window& window, FlatPtr colo
     window.page().invalidate_style_for_preference_change();
 }
 
+void web_internals_set_media_type(HTML::Window& window, bool print)
+{
+    window.page().set_media_type(print ? CSS::MediaType::Print : CSS::MediaType::Screen);
+}
+
 void web_internals_set_page_focus(HTML::Window& window, bool has_focus)
 {
     window.page().client().set_has_focus(has_focus);

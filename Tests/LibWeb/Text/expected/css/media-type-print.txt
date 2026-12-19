@@ -1,0 +1,32 @@
+screen:
+  #rule color: rgb(0, 0, 255)
+  #negated color: rgb(0, 128, 0)
+  #screen color: rgb(0, 128, 0)
+  #features color: rgb(0, 0, 0)
+  #sheet color: rgb(0, 0, 0)
+  --medium(): screen
+  iframe body color: rgb(0, 0, 0)
+  matchMedia("print").matches: false
+  matchMedia("screen").matches: true
+print:
+  #rule color: rgb(255, 0, 0)
+  #negated color: rgb(0, 0, 0)
+  #screen color: rgb(0, 0, 0)
+  #features color: rgb(255, 0, 0)
+  #sheet color: rgb(255, 0, 0)
+  --medium(): print
+  iframe body color: rgb(255, 0, 0)
+  matchMedia("print").matches: true
+  matchMedia("screen").matches: false
+screen again:
+  #rule color: rgb(0, 0, 255)
+  #negated color: rgb(0, 128, 0)
+  #screen color: rgb(0, 128, 0)
+  #features color: rgb(0, 0, 0)
+  #sheet color: rgb(0, 0, 0)
+  --medium(): screen
+  iframe body color: rgb(0, 0, 0)
+  matchMedia("print").matches: false
+  matchMedia("screen").matches: true
+change events: ["print matches: true","print matches: false"]
+unknown media type: SyntaxError
