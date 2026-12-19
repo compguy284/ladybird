@@ -5,8 +5,8 @@
  */
 
 use super::{
-    NativeRuleType, NestedDeclarationsKind, ParsedDeclarationList, ParsedRule, ParsedRuleChild, ParsedRuleKind,
-    ParsedStyleSheet,
+    NativeRuleType, NestedDeclarationsKind, PageSelectorList, ParsedDeclarationList, ParsedRule, ParsedRuleChild,
+    ParsedRuleKind, ParsedStyleSheet,
 };
 use crate::css::container_conditions::ContainerConditionsData;
 use crate::css::css_string::CssString;
@@ -355,6 +355,11 @@ impl<'a> SharedRule<'a> {
             SharedRuleData::Rule(sheet, index) => sheet.rule(index).descriptor_block().cloned(),
             SharedRuleData::Declarations(declarations) => declarations.descriptor_block.clone(),
         }
+    }
+
+    pub fn page_selectors(self) -> Option<Arc<PageSelectorList>> {
+        let rule = self.parsed()?;
+        rule.page_selector_list().cloned()
     }
 
     pub fn keyframe(self) -> Option<&'a KeyframeData> {

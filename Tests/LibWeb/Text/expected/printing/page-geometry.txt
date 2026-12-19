@@ -1,0 +1,58 @@
+No @page rule:
+  page 0: 816x1056, margins 48 48 48 48, upright
+Named size:
+  page 0: 793.703125x1122.515625, margins 48 48 48 48, upright
+Named size, landscape:
+  page 0: 1056x816, margins 48 48 48 48, upright
+Landscape alone turns the user agent's paper:
+  page 0: 1056x816, margins 48 48 48 48, upright
+Portrait alone keeps upright paper:
+  page 0: 816x1056, margins 48 48 48 48, upright
+Portrait alone turns landscape paper:
+  page 0: 816x1056, margins 48 48 48 48, upright
+Two lengths:
+  page 0: 480x672, margins 48 48 48 48, upright
+One length:
+  page 0: 377.953125x377.953125, margins 48 48 48 48, upright
+auto keeps the user agent's paper:
+  page 0: 816x1056, margins 48 48 48 48, upright
+Margins:
+  page 0: 816x1056, margins 96 192 288 384, upright
+Margin longhand after the shorthand:
+  page 0: 816x1056, margins 96 96 96 0, upright
+Percentage margins:
+  page 0: 1000x500, margins 50 100 50 100, upright
+Font-relative margins:
+  page 0: 816x1056, margins 32 32 32 32, upright
+Calculated margins:
+  page 0: 816x1056, margins 201.59375 177.59375 201.59375 177.59375, upright
+Auto margins:
+  page 0: 816x1056, margins 0 0 0 0, upright
+Page orientation:
+  page 0: 816x1056, margins 48 48 48 48, rotate-left
+:first, :left and :right:
+  page 0: 816x1056, margins 96 192 0 0, upright
+  page 1: 816x1056, margins 0 0 0 192, upright
+  page 2: 816x1056, margins 0 192 0 0, upright
+A more specific selector wins over a later one:
+  page 0: 559.375x793.703125, margins 48 48 48 48, upright
+  page 1: 793.703125x1122.515625, margins 48 48 48 48, upright
+Selector lists:
+  page 0: 559.375x793.703125, margins 48 48 48 48, upright
+  page 1: 559.375x793.703125, margins 48 48 48 48, upright
+  page 2: 816x1056, margins 48 48 48 48, upright
+Blank pages:
+  page 0: 559.375x793.703125, margins 48 48 48 48, upright
+Named pages match no unnamed page:
+  page 0: 816x1056, margins 48 48 48 48, upright
+Unlayered rules win over layered ones:
+  page 0: 559.375x793.703125, margins 48 48 48 48, upright
+Later layers win over earlier ones:
+  page 0: 559.375x793.703125, margins 48 48 48 48, upright
+Rules in @media print apply:
+  page 0: 816x1344, margins 48 48 48 48, upright
+Rules in @media print apply only while printing:
+  page 0: 816x1056, margins 48 48 48 48, upright
+The first page of a right-to-left document is a left page:
+  page 0: 559.375x793.703125, margins 48 48 48 48, upright
+  page 1: 1122.515625x1587.40625, margins 48 48 48 48, upright

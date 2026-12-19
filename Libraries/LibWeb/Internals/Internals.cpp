@@ -40,6 +40,7 @@
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/CustomPropertyData.h>
 #include <LibWeb/CSS/InstalledStyle.h>
+#include <LibWeb/CSS/PageGeometry.h>
 #include <LibWeb/CSS/PropertyID.h>
 #include <LibWeb/CSS/PseudoElement.h>
 #include <LibWeb/CSS/StyleComputer.h>
@@ -2900,6 +2901,28 @@ static void set_media_type(HTML::Window& window, CSS::MediaType media_type)
     window.page().set_media_type(media_type);
 }
 
+static Utf16String page_geometry(HTML::Window& window, u32 page_index, CSS::PageGeometry const& user_agent_geometry, bool blank)
+{
+    auto& document = window.associated_document();
+    document.update_style();
+
+    auto geometry = CSS::resolve_page_geometry(document, user_agent_geometry, page_index, blank);
+
+    auto orientation = [&] {
+        switch (geometry.orientation) {
+        case CSS::PageOrientation::Upright:
+            return "upright"sv;
+        case CSS::PageOrientation::RotateLeft:
+            return "rotate-left"sv;
+        case CSS::PageOrientation::RotateRight:
+            return "rotate-right"sv;
+        }
+        VERIFY_NOT_REACHED();
+    }();
+    return Utf16String::formatted("{}x{}, margins {} {} {} {}, {}", geometry.size.width(), geometry.size.height(),
+        geometry.margin_top, geometry.margin_right, geometry.margin_bottom, geometry.margin_left, orientation);
+}
+
 static void set_page_focus(HTML::Window& window, bool has_focus)
 {
     // Publish before dispatching events so a handler's later focus change supersedes this one.
@@ -3625,6 +3648,7 @@ void web_internals_update_style(HTML::Window&);
 void web_internals_set_user_style(HTML::Window&, FlatPtr source);
 void web_internals_set_preferred_color_scheme(HTML::Window&, FlatPtr color_scheme);
 void web_internals_set_media_type(HTML::Window&, bool print);
+FlatPtr web_internals_page_geometry(HTML::Window&, u32 page_index, double width, double height, double margin_top, double margin_right, double margin_bottom, double margin_left, bool blank);
 void web_internals_set_page_focus(HTML::Window&, bool has_focus);
 u64 web_internals_task_queue_length();
 FlatPtr web_internals_canvas_color_scheme(HTML::Window&);
@@ -4442,6 +4466,18 @@ void web_internals_set_preferred_color_scheme(HTML::Window& window, FlatPtr colo
 void web_internals_set_media_type(HTML::Window& window, bool print)
 {
     set_media_type(window, print ? CSS::MediaType::Print : CSS::MediaType::Screen);
+}
+
+FlatPtr web_internals_page_geometry(HTML::Window& window, u32 page_index, double width, double height, double margin_top, double margin_right, double margin_bottom, double margin_left, bool blank)
+{
+    CSS::PageGeometry user_agent_geometry {
+        .size = { CSSPixels::nearest_value_for(width), CSSPixels::nearest_value_for(height) },
+        .margin_top = CSSPixels::nearest_value_for(margin_top),
+        .margin_right = CSSPixels::nearest_value_for(margin_right),
+        .margin_bottom = CSSPixels::nearest_value_for(margin_bottom),
+        .margin_left = CSSPixels::nearest_value_for(margin_left),
+    };
+    return page_geometry(window, page_index, user_agent_geometry, blank).into_raw();
 }
 
 void web_internals_set_page_focus(HTML::Window& window, bool has_focus)

@@ -154,6 +154,16 @@ pub(crate) enum MouseEventThroughUIProcessType {
     Mouseleave,
 }
 
+pub(crate) struct PageGeometryInit {
+    pub(crate) width: f64,
+    pub(crate) height: f64,
+    pub(crate) margin_top: f64,
+    pub(crate) margin_right: f64,
+    pub(crate) margin_bottom: f64,
+    pub(crate) margin_left: f64,
+    pub(crate) blank: bool,
+}
+
 pub(crate) struct WheelTicks {
     pub(crate) x: Option<f64>,
     pub(crate) y: Option<f64>,
@@ -567,6 +577,17 @@ unsafe extern "C" {
     fn web_internals_set_user_style(window: *mut c_void, source: usize);
     fn web_internals_set_preferred_color_scheme(window: *mut c_void, color_scheme: usize);
     fn web_internals_set_media_type(window: *mut c_void, print: bool);
+    fn web_internals_page_geometry(
+        window: *mut c_void,
+        page_index: u32,
+        width: f64,
+        height: f64,
+        margin_top: f64,
+        margin_right: f64,
+        margin_bottom: f64,
+        margin_left: f64,
+        blank: bool,
+    ) -> usize;
     fn web_internals_set_page_focus(window: *mut c_void, has_focus: bool);
     safe fn web_internals_task_queue_length() -> u64;
     fn web_internals_canvas_color_scheme(window: *mut c_void) -> usize;
@@ -4107,6 +4128,28 @@ impl Internals {
         // SAFETY: The window is live.
         unsafe { web_internals_set_media_type(self.window.as_ptr(), print) };
         Ok(())
+    }
+
+    pub(crate) fn page_geometry(
+        &self,
+        _: &BrandedCallContext<'_>,
+        page_index: u32,
+        user_agent_geometry: PageGeometryInit,
+    ) -> WebIdlResult<Utf16String> {
+        // SAFETY: The window is live, and the call answers an owned string.
+        Ok(unsafe {
+            Utf16String::from_raw_owned(web_internals_page_geometry(
+                self.window.as_ptr(),
+                page_index,
+                user_agent_geometry.width,
+                user_agent_geometry.height,
+                user_agent_geometry.margin_top,
+                user_agent_geometry.margin_right,
+                user_agent_geometry.margin_bottom,
+                user_agent_geometry.margin_left,
+                user_agent_geometry.blank,
+            ))
+        })
     }
 
     pub(crate) fn set_page_focus(&self, _: &BrandedCallContext<'_>, has_focus: bool) -> WebIdlResult<()> {

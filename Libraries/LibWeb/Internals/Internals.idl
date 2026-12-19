@@ -709,6 +709,9 @@ interface Internals {
     undefined setPreferredColorScheme(DOMString colorScheme);
     // Presents the documents of the page on a media type, "screen" or "print", as they are while laid out for printing.
     undefined setMediaType(DOMString mediaType);
+    // The size, margins and orientation of the page at an index of the document, starting from 0, as its @page rules
+    // set them, with the paper and margins of the user agent given.
+    DOMString pageGeometry(unsigned long pageIndex, optional PageGeometryInit userAgentGeometry = {});
     // Simulates the window gaining or losing focus (e.g. browser chrome or another window taking focus).
     undefined setPageFocus(boolean hasFocus);
     // Simulates the page being shown or hidden (e.g. switching to another tab). Accepts "visible" or "hidden".
@@ -785,6 +788,16 @@ enum DisplayListDumpFormat { "text", "jsonl" };
 enum ScrollGesturePhase { "none", "ongoing", "momentum", "ended" };
 enum InternalsCSSOrigin { "author", "user" };
 enum MouseEventThroughUIProcessType { "mousedown", "mouseup", "mousemove", "mouseleave" };
+
+dictionary PageGeometryInit {
+    double width = 816;
+    double height = 1056;
+    double marginTop = 0;
+    double marginRight = 0;
+    double marginBottom = 0;
+    double marginLeft = 0;
+    boolean blank = false;
+};
 
 dictionary StyleRecordsDumpOptions {
     boolean customPropertyEnvironments = false;

@@ -1341,6 +1341,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             parser_dir.join("src/css/media_list.rs"),
             parser_dir.join("src/css/media_features.rs"),
             manifest_dir.join("src/css/media_features.rs"),
+            manifest_dir.join("src/css/page_geometry.rs"),
             manifest_dir.join("src/css/inline_style_blocks.rs"),
             manifest_dir.join("src/css/counter_representation.rs"),
             parser_dir.join("src/css/counter_style.rs"),
