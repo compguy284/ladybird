@@ -2895,6 +2895,11 @@ static void set_preferred_color_scheme(HTML::Window& window, Utf16String const& 
     window.page().invalidate_style_for_preference_change();
 }
 
+static void set_media_type(HTML::Window& window, CSS::MediaType media_type)
+{
+    window.page().set_media_type(media_type);
+}
+
 static void set_page_focus(HTML::Window& window, bool has_focus)
 {
     // Publish before dispatching events so a handler's later focus change supersedes this one.
@@ -3619,6 +3624,7 @@ u64 web_internals_style_memory_of_frames(HTML::Window&);
 void web_internals_update_style(HTML::Window&);
 void web_internals_set_user_style(HTML::Window&, FlatPtr source);
 void web_internals_set_preferred_color_scheme(HTML::Window&, FlatPtr color_scheme);
+void web_internals_set_media_type(HTML::Window&, bool print);
 void web_internals_set_page_focus(HTML::Window&, bool has_focus);
 u64 web_internals_task_queue_length();
 FlatPtr web_internals_canvas_color_scheme(HTML::Window&);
@@ -4431,6 +4437,11 @@ void web_internals_set_user_style(HTML::Window& window, FlatPtr source)
 void web_internals_set_preferred_color_scheme(HTML::Window& window, FlatPtr color_scheme)
 {
     set_preferred_color_scheme(window, Utf16String::from_raw(color_scheme));
+}
+
+void web_internals_set_media_type(HTML::Window& window, bool print)
+{
+    set_media_type(window, print ? CSS::MediaType::Print : CSS::MediaType::Screen);
 }
 
 void web_internals_set_page_focus(HTML::Window& window, bool has_focus)

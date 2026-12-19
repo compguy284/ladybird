@@ -156,6 +156,12 @@ pub enum MatchResult {
     Unknown,
 }
 
+impl From<bool> for MatchResult {
+    fn from(matches: bool) -> Self {
+        if matches { Self::True } else { Self::False }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SupportsFeatureKind {
     Declaration,
@@ -3049,11 +3055,14 @@ fn evaluate_container_expression_in(
 }
 
 fn evaluate_media_query(query: &MediaQuery, environment: MediaEnvironment<'_>) -> MatchResult {
+    // https://drafts.csswg.org/mediaqueries-5/#media-types
+    // A document is presented on print media while it is presented on pages, and on a screen otherwise.
+    let is_print = environment.features.is_some_and(|features| features.is_paged);
     let mut result = match query.media_type.as_ref().map(CssString::units) {
         None => MatchResult::True,
         Some(media_type) if equals_ascii_case_insensitive(media_type, b"all") => MatchResult::True,
-        Some(media_type) if equals_ascii_case_insensitive(media_type, b"screen") => MatchResult::True,
-        Some(media_type) if equals_ascii_case_insensitive(media_type, b"print") => MatchResult::False,
+        Some(media_type) if equals_ascii_case_insensitive(media_type, b"screen") => MatchResult::from(!is_print),
+        Some(media_type) if equals_ascii_case_insensitive(media_type, b"print") => MatchResult::from(is_print),
         Some(_) => MatchResult::False,
     };
     if result != MatchResult::False
@@ -3443,6 +3452,30 @@ mod tests {
 
         assert!(!matches(false, "(dynamic-range: high)"));
         assert!(matches(false, "(dynamic-range: standard)"));
+    }
+
+    #[test]
+    fn media_types_match_the_medium_the_document_is_presented_on() {
+        let matches = |is_paged, source: &str| {
+            let queries = parse_media_query_list(source.as_bytes(), &resolve_query_feature).unwrap();
+            let features = MediaFeatureEnvironment {
+                is_paged,
+                ..Default::default()
+            };
+            evaluate_media_query(&queries[0], FfiMediaEnvironment::new(Some(&features), None).borrow())
+                == MatchResult::True
+        };
+
+        for query in ["all", "screen", "only screen", "not print"] {
+            assert!(matches(false, query), "{query}");
+            assert_eq!(matches(true, query), query == "all", "{query}");
+        }
+        for query in ["print", "only print", "not screen"] {
+            assert!(matches(true, query), "{query}");
+            assert!(!matches(false, query), "{query}");
+        }
+        assert!(!matches(false, "tv"));
+        assert!(!matches(true, "tv"));
     }
 
     #[test]

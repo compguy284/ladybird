@@ -471,6 +471,7 @@ CSS::Parser::ValueParserFFI::MediaFeatureEnvironment Window::media_feature_envir
         .prefers_reduced_motion = page().preferred_motion() == CSS::PreferredMotion::Reduce,
         .device_pixel_ratio = device_pixel_ratio(),
         .scripting_is_enabled = associated_document().is_scripting_enabled(),
+        .is_paged = page().media_type() == CSS::MediaType::Print,
     };
 }
 

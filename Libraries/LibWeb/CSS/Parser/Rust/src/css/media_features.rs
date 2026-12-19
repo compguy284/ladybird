@@ -47,6 +47,8 @@ pub struct MediaFeatureEnvironment {
     pub device_pixel_ratio: f64,
     /// Whether scripting is enabled for the window's associated document.
     pub scripting_is_enabled: bool,
+    /// Whether the window's document is presented on pages, as it is when printed, rather than on a screen.
+    pub is_paged: bool,
 }
 
 #[allow(dead_code, reason = "C++ passes it")]
@@ -113,8 +115,20 @@ pub(super) fn query_media_feature(environment: &MediaFeatureEnvironment, id: usi
                 keyword::LANDSCAPE
             })
         }
-        media_feature_id::OVERFLOW_BLOCK => ResolvedFeatureValue::Ident(keyword::SCROLL),
-        media_feature_id::OVERFLOW_INLINE => ResolvedFeatureValue::Ident(keyword::SCROLL),
+        // https://drafts.csswg.org/mediaqueries-5/#mf-overflow-block
+        // Content that overflows the block axis is broken across pages on paged media, and scrolls on a screen.
+        media_feature_id::OVERFLOW_BLOCK => ResolvedFeatureValue::Ident(if environment.is_paged {
+            keyword::PAGED
+        } else {
+            keyword::SCROLL
+        }),
+        // https://drafts.csswg.org/mediaqueries-5/#mf-overflow-inline
+        // Content that overflows the inline axis is not displayed on paged media.
+        media_feature_id::OVERFLOW_INLINE => ResolvedFeatureValue::Ident(if environment.is_paged {
+            keyword::NONE
+        } else {
+            keyword::SCROLL
+        }),
         media_feature_id::POINTER => ResolvedFeatureValue::Ident(keyword::FINE),
         // https://github.com/w3c/csswg-drafts/issues/7213
         // An SVG used as an image answers with the used `color-scheme` of the element referencing
@@ -153,7 +167,13 @@ pub(super) fn query_media_feature(environment: &MediaFeatureEnvironment, id: usi
         } else {
             keyword::NONE
         }),
-        media_feature_id::UPDATE => ResolvedFeatureValue::Ident(keyword::FAST),
+        // https://drafts.csswg.org/mediaqueries-5/#mf-update-frequency
+        // Once it has been rendered, the layout of a printed document can no longer change.
+        media_feature_id::UPDATE => ResolvedFeatureValue::Ident(if environment.is_paged {
+            keyword::NONE
+        } else {
+            keyword::FAST
+        }),
         media_feature_id::VERTICAL_VIEWPORT_SEGMENTS => ResolvedFeatureValue::Integer(1),
         media_feature_id::VIDEO_COLOR_GAMUT => ResolvedFeatureValue::Ident(keyword::SRGB),
         media_feature_id::VIDEO_DYNAMIC_RANGE => ResolvedFeatureValue::Ident(high_or_standard),

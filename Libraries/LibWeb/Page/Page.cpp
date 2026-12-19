@@ -472,6 +472,15 @@ CSS::PreferredColorScheme Page::preferred_color_scheme() const
     return preferred_color_scheme;
 }
 
+void Page::set_media_type(CSS::MediaType media_type)
+{
+    if (m_media_type == media_type)
+        return;
+    m_media_type = media_type;
+    // FIXME: Also present the documents of out-of-process iframes on the media type.
+    invalidate_style_for_preference_change();
+}
+
 CSS::PreferredContrast Page::preferred_contrast() const
 {
     return m_client->preferred_contrast();

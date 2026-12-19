@@ -566,6 +566,7 @@ unsafe extern "C" {
     fn web_internals_update_style(window: *mut c_void);
     fn web_internals_set_user_style(window: *mut c_void, source: usize);
     fn web_internals_set_preferred_color_scheme(window: *mut c_void, color_scheme: usize);
+    fn web_internals_set_media_type(window: *mut c_void, print: bool);
     fn web_internals_set_page_focus(window: *mut c_void, has_focus: bool);
     safe fn web_internals_task_queue_length() -> u64;
     fn web_internals_canvas_color_scheme(window: *mut c_void) -> usize;
@@ -4092,6 +4093,19 @@ impl Internals {
     ) -> WebIdlResult<()> {
         // SAFETY: The window is live, and the color_scheme is lent for the call.
         unsafe { web_internals_set_preferred_color_scheme(self.window.as_ptr(), color_scheme.raw_identity()) };
+        Ok(())
+    }
+
+    pub(crate) fn set_media_type(&self, _: &BrandedCallContext<'_>, media_type: Utf16String) -> WebIdlResult<()> {
+        let print = if media_type == "screen" {
+            false
+        } else if media_type == "print" {
+            true
+        } else {
+            return Err(dom_exception("SyntaxError", "Unknown media type"));
+        };
+        // SAFETY: The window is live.
+        unsafe { web_internals_set_media_type(self.window.as_ptr(), print) };
         Ok(())
     }
 
