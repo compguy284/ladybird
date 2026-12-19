@@ -490,6 +490,65 @@ impl PageSelectorList {
             selectors: parsed_selectors.into_boxed_slice(),
         }
     }
+
+    /// The specificity of the most specific selector of the list that matches `page`, or none if no selector does. An
+    /// empty list, as `@page` has, matches every page.
+    pub fn match_page(&self, page: &PageSelectorContext<'_>) -> Option<PageSelectorSpecificity> {
+        if self.selectors.is_empty() {
+            return Some(PageSelectorSpecificity::default());
+        }
+        self.selectors
+            .iter()
+            .filter(|selector| selector.matches(page))
+            .map(ParsedPageSelector::specificity)
+            .max()
+    }
+}
+
+/// What page selectors match a page against.
+/// https://drafts.csswg.org/css-page-3/#page-selectors
+pub struct PageSelectorContext<'a> {
+    /// The name of the page's page type, if it has one.
+    pub name: Option<&'a [u16]>,
+    pub is_first: bool,
+    pub is_left: bool,
+    pub is_blank: bool,
+}
+
+/// https://drafts.csswg.org/css-page-3/#cascading-and-page-context
+/// The specificity of a page selector: whether it names a page type, its number of :first and :blank pseudo-classes,
+/// and its number of :left and :right pseudo-classes, compared in that order.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct PageSelectorSpecificity(usize, usize, usize);
+
+impl ParsedPageSelector {
+    fn matches(&self, page: &PageSelectorContext<'_>) -> bool {
+        if let Some(name) = &self.name
+            && page.name != Some(name.as_ref())
+        {
+            return false;
+        }
+        self.pseudo_classes.iter().all(|pseudo_class| match pseudo_class {
+            PagePseudoClass::Left => page.is_left,
+            PagePseudoClass::Right => !page.is_left,
+            PagePseudoClass::First => page.is_first,
+            PagePseudoClass::Blank => page.is_blank,
+        })
+    }
+
+    fn specificity(&self) -> PageSelectorSpecificity {
+        let count = |wanted: &[PagePseudoClass]| {
+            self.pseudo_classes
+                .iter()
+                .filter(|pseudo_class| wanted.contains(pseudo_class))
+                .count()
+        };
+        PageSelectorSpecificity(
+            usize::from(self.name.is_some()),
+            count(&[PagePseudoClass::First, PagePseudoClass::Blank]),
+            count(&[PagePseudoClass::Left, PagePseudoClass::Right]),
+        )
+    }
 }
 
 fn parse_font_family_names(values: &[ComponentValue]) -> ParsedRulePrelude {
@@ -3671,8 +3730,9 @@ pub fn parse_shared_block(
 #[cfg(test)]
 mod tests {
     use super::{
-        PagePseudoClass, ParsedRuleChild, ParsedRuleKind, ParsedRulePrelude, ParsedStyleSheet, RuleContext,
-        consume_a_list_of_component_values, parse_keyframe_selectors, parse_page_selector_list, tokenize_for_parser,
+        PagePseudoClass, PageSelectorContext, PageSelectorList, ParsedRuleChild, ParsedRuleKind, ParsedRulePrelude,
+        ParsedStyleSheet, RuleContext, consume_a_list_of_component_values, parse_keyframe_selectors,
+        parse_page_selector_list, tokenize_for_parser,
     };
     use crate::css::parser::value_parser::ParseContext;
 
@@ -4009,6 +4069,57 @@ mod tests {
             parse_keyframe_selectors(&values),
             ParsedRulePrelude::KeyframeSelectors(vec![crate::css::keyframes::KeyframeSelector::offset(50.0)])
         );
+    }
+
+    fn page_selector_list(source: &str) -> PageSelectorList {
+        PageSelectorList::new(parse_page_selector_list(source.as_bytes()).unwrap())
+    }
+
+    fn page(index: usize) -> PageSelectorContext<'static> {
+        PageSelectorContext {
+            name: None,
+            is_first: index == 0,
+            is_left: index % 2 == 1,
+            is_blank: false,
+        }
+    }
+
+    #[test]
+    fn page_selectors_match_by_side_and_position() {
+        assert!(page_selector_list("").match_page(&page(0)).is_some());
+        assert!(page_selector_list(":first").match_page(&page(0)).is_some());
+        assert!(page_selector_list(":first").match_page(&page(1)).is_none());
+        assert!(page_selector_list(":right").match_page(&page(0)).is_some());
+        assert!(page_selector_list(":left").match_page(&page(0)).is_none());
+        assert!(page_selector_list(":left").match_page(&page(1)).is_some());
+        assert!(page_selector_list(":left:first").match_page(&page(0)).is_none());
+        assert!(page_selector_list(":left, :first").match_page(&page(0)).is_some());
+        assert!(page_selector_list(":blank").match_page(&page(0)).is_none());
+        assert!(page_selector_list("chapter").match_page(&page(0)).is_none());
+
+        let name: Vec<u16> = "chapter".encode_utf16().collect();
+        let named = PageSelectorContext {
+            name: Some(&name),
+            ..page(0)
+        };
+        assert!(page_selector_list("chapter:first").match_page(&named).is_some());
+        assert!(page_selector_list("Chapter").match_page(&named).is_none());
+    }
+
+    #[test]
+    fn page_selector_specificity_counts_names_then_first_and_blank_then_sides() {
+        let name: Vec<u16> = "chapter".encode_utf16().collect();
+        let named_first = PageSelectorContext {
+            name: Some(&name),
+            ..page(0)
+        };
+        let specificity = |source| page_selector_list(source).match_page(&named_first).unwrap();
+        assert!(specificity("") < specificity(":right"));
+        assert!(specificity(":right") < specificity(":first"));
+        assert!(specificity(":first") < specificity(":first:right"));
+        assert!(specificity(":first:right") < specificity("chapter"));
+        // A list takes the specificity of its most specific selector that matches.
+        assert_eq!(specificity(":left, :first, :right"), specificity(":first"));
     }
 
     #[test]

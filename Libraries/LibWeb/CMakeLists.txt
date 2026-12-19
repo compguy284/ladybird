@@ -15,6 +15,7 @@ set(SOURCES
     Crypto/CryptoKey.cpp
     CSS/ProcessStyleData.cpp
     CSS/MediaList.cpp
+    CSS/PageGeometry.cpp
     CSS/Screen.cpp
     CSS/StyleEngineInput.cpp
     CSS/StyleSheetIdentifier.cpp

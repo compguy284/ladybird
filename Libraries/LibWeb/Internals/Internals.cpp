@@ -29,6 +29,7 @@
 #include <LibURL/RustIntegration.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/Bindings/Wrappable.h>
+#include <LibWeb/CSS/PageGeometry.h>
 #include <LibWeb/Compositor/CompositorConnection.h>
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/Compositor/CompositorRustFFI.h>
@@ -1226,6 +1227,37 @@ void web_internals_set_preferred_color_scheme(HTML::Window& window, FlatPtr colo
 void web_internals_set_media_type(HTML::Window& window, bool print)
 {
     window.page().set_media_type(print ? CSS::MediaType::Print : CSS::MediaType::Screen);
+}
+
+FlatPtr web_internals_page_geometry(HTML::Window& window, u32 page_index, double width, double height, double margin_top, double margin_right, double margin_bottom, double margin_left, bool blank)
+{
+    CSS::PageGeometry user_agent_geometry {
+        .size = { CSSPixels::nearest_value_for(width), CSSPixels::nearest_value_for(height) },
+        .margin_top = CSSPixels::nearest_value_for(margin_top),
+        .margin_right = CSSPixels::nearest_value_for(margin_right),
+        .margin_bottom = CSSPixels::nearest_value_for(margin_bottom),
+        .margin_left = CSSPixels::nearest_value_for(margin_left),
+    };
+
+    auto& document = window.associated_document();
+    document.update_style();
+
+    auto geometry = CSS::resolve_page_geometry(document, user_agent_geometry, page_index, blank);
+
+    auto orientation = [&] {
+        switch (geometry.orientation) {
+        case CSS::PageOrientation::Upright:
+            return "upright"sv;
+        case CSS::PageOrientation::RotateLeft:
+            return "rotate-left"sv;
+        case CSS::PageOrientation::RotateRight:
+            return "rotate-right"sv;
+        }
+        VERIFY_NOT_REACHED();
+    }();
+    return Utf16String::formatted("{}x{}, margins {} {} {} {}, {}", geometry.size.width(), geometry.size.height(),
+        geometry.margin_top, geometry.margin_right, geometry.margin_bottom, geometry.margin_left, orientation)
+        .into_raw();
 }
 
 void web_internals_set_page_focus(HTML::Window& window, bool has_focus)

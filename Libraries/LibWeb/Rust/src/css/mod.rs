@@ -35,6 +35,7 @@ pub(crate) mod host_shared;
 pub mod image_resource_key;
 pub mod inline_style_blocks;
 pub(crate) mod media_features;
+pub(crate) mod page_geometry;
 pub(crate) mod resolved_value;
 pub(crate) mod rule;
 pub mod scroll_state;

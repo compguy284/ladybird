@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<style id="sheet"></style>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        internals.setMediaType("print");
+        const sheet = document.getElementById("sheet");
+        const userAgentGeometry = { width: 816, height: 1056, marginTop: 48, marginRight: 48, marginBottom: 48, marginLeft: 48 };
+
+        const check = (label, css, { pages = 1, geometry = userAgentGeometry } = {}) => {
+            sheet.textContent = css;
+            println(`${label}:`);
+            for (let index = 0; index < pages; ++index)
+                println(`  page ${index}: ${internals.pageGeometry(index, geometry)}`);
+        };
+
+        check("No @page rule", "");
+        check("Named size", "@page { size: A4 }");
+        check("Named size, landscape", "@page { size: letter landscape }");
+        check("Landscape alone turns the user agent's paper", "@page { size: landscape }");
+        check("Portrait alone keeps upright paper", "@page { size: portrait }");
+        check("Portrait alone turns landscape paper", "@page { size: portrait }",
+            { geometry: { ...userAgentGeometry, width: 1056, height: 816 } });
+        check("Two lengths", "@page { size: 5in 7in }");
+        check("One length", "@page { size: 10cm }");
+        check("auto keeps the user agent's paper", "@page { size: A3; } @page { size: auto }");
+        check("Margins", "@page { margin: 1in 2in 3in 4in }");
+        check("Margin longhand after the shorthand", "@page { margin: 1in; margin-left: 0 }");
+        check("Percentage margins", "@page { size: 1000px 500px; margin: 10% }");
+        check("Font-relative margins", "@page { margin: 2em }");
+        check("Calculated margins", "@page { margin: calc(1in + 10%) }");
+        check("Auto margins", "@page { margin: auto }");
+        check("Page orientation", "@page { page-orientation: rotate-left }");
+        check(":first, :left and :right", `
+            @page { margin: 0 }
+            @page :first { margin-top: 1in }
+            @page :left { margin-left: 2in }
+            @page :right { margin-right: 2in }
+        `, { pages: 3 });
+        check("A more specific selector wins over a later one", `
+            @page :first { size: A5 }
+            @page { size: A4 }
+        `, { pages: 2 });
+        check("Selector lists", "@page :left, :first { size: A5 }", { pages: 3 });
+        check("Blank pages", "@page :blank { size: A5 }", { geometry: { ...userAgentGeometry, blank: true } });
+        check("Named pages match no unnamed page", "@page chapter { size: A5 }");
+        check("Unlayered rules win over layered ones", "@page { size: A5 } @layer base { @page { size: A3 } }");
+        check("Later layers win over earlier ones",
+            "@layer first, second; @layer second { @page { size: A5 } } @layer first { @page { size: A3 } }");
+        check("Rules in @media print apply", "@media print { @page { size: legal } } @media screen { @page { size: ledger } }");
+
+        internals.setMediaType("screen");
+        check("Rules in @media print apply only while printing", "@media print { @page { size: legal } }");
+        internals.setMediaType("print");
+
+        document.documentElement.dir = "rtl";
+        document.body.offsetWidth;
+        check("The first page of a right-to-left document is a left page",
+            "@page :left { size: A5 } @page :right { size: A3 }", { pages: 2 });
+        document.documentElement.dir = "";
+    });
+</script>

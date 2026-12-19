@@ -907,6 +907,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/html/input_shadow_tree.rs"),
             manifest_dir.join("src/html/input_state.rs"),
             manifest_dir.join("src/html/hover_link.rs"),
+            manifest_dir.join("src/css/page_geometry.rs"),
             manifest_dir.join("src/html/hyperlink.rs"),
             manifest_dir.join("src/html/inertness.rs"),
             manifest_dir.join("src/html/label.rs"),
