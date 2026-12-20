@@ -2153,6 +2153,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/painting/vector_image_cache.rs"),
             manifest_dir.join("src/painting/recorded_scrolling.rs"),
             manifest_dir.join("src/painting/rasterize.rs"),
+            manifest_dir.join("src/painting/printing.rs"),
             manifest_dir.join("src/svg/filter.rs"),
             manifest_dir.join("src/svg/geometry.rs"),
             manifest_dir.join("src/svg/animation.rs"),

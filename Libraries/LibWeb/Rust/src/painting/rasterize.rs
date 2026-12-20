@@ -24,6 +24,7 @@ use crate::painting::vector_image_cache::{FfiVectorImageKey, VectorImageKey};
 use crate::painting::vector_image_records::{VectorImageRecords, display_list_holding_vector_image_records};
 use crate::painting::visual_context::{SpatialData, SpatialNodeTransforms, VisualContextTree, WorldTransforms};
 use crate::render_state::DocumentHost;
+use libcompositing_rust::display_list::printed_page::PrintedPage;
 use libcompositing_rust::display_list::raster_inside_context::{MAXIMUM_SNAPSHOT_LENGTH, RasterInsideContext};
 use libcompositing_rust::ipc_types::Compositing_DisplayListProperties;
 use libcompositing_rust::ipc_types::compositor_web_content_server::messages::{
@@ -163,6 +164,9 @@ pub(crate) enum RasterTarget<'a> {
     /// A snapshot of the size that the compositor keeps under the token, of only what the list draws inside the
     /// context, if one is given.
     Snapshot(IntSize, Option<RasterInsideContext>),
+    /// A shareable `Gfx::Bitmap` of the host's, which the call waits for the compositor to rasterize a page of a
+    /// document laid out for printing into.
+    PrintedPage(&'a CppConnection, *const c_void, PrintedPage),
 }
 
 /// Stages what the display list draws under `token` and has the compositor rasterize it into `target`, against `tree`,
@@ -214,7 +218,9 @@ pub(crate) fn rasterize(
     };
     // The compositor holds what is staged until the message below uses it up, so nothing returns in between.
     let target_bitmap = match target {
-        RasterTarget::Bitmap(_, target_bitmap) | RasterTarget::BitmapForCompositor(target_bitmap) => target_bitmap,
+        RasterTarget::Bitmap(_, target_bitmap)
+        | RasterTarget::BitmapForCompositor(target_bitmap)
+        | RasterTarget::PrintedPage(_, target_bitmap, _) => target_bitmap,
         RasterTarget::Snapshot(..) => core::ptr::null(),
     };
     // SAFETY: The caller keeps a target bitmap live for the call.
@@ -229,16 +235,23 @@ pub(crate) fn rasterize(
         }
     };
     match target {
-        RasterTarget::Bitmap(connection, _) => match connection.send_sync(RasterizeDisplayList {
-            token,
-            display_list,
-            visual_context_tree: tree,
-            scroll_offsets,
-        }) {
-            Some(response) if response.success => RasterizationOutcome::Rasterized,
-            Some(_) => RasterizationOutcome::NotRasterized,
-            None => RasterizationOutcome::CompositorLost,
-        },
+        RasterTarget::Bitmap(connection, _) | RasterTarget::PrintedPage(connection, _, _) => {
+            let printed_page = match target {
+                RasterTarget::PrintedPage(_, _, printed_page) => Some(printed_page),
+                _ => None,
+            };
+            match connection.send_sync(RasterizeDisplayList {
+                token,
+                display_list,
+                visual_context_tree: tree,
+                scroll_offsets,
+                printed_page,
+            }) {
+                Some(response) if response.success => RasterizationOutcome::Rasterized,
+                Some(_) => RasterizationOutcome::NotRasterized,
+                None => RasterizationOutcome::CompositorLost,
+            }
+        }
         RasterTarget::BitmapForCompositor(_) => posted(poster.post(RasterizeDisplayListWithoutReply {
             token,
             display_list,

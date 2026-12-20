@@ -40,6 +40,8 @@ namespace Web::Layout::RustFFI {
 
 struct DocumentHost;
 struct FfiImageRasterization;
+struct FfiPrintedPageRaster;
+struct PrintedDocument;
 struct FfiRecordingInputs;
 struct FfiRecordingPublishCallbacks;
 
@@ -148,6 +150,9 @@ public:
     // Has the compositor draw an image into the target, which must be a shareable BGRA8888 bitmap with premultiplied
     // alpha. Returns false if nothing was drawn.
     bool rasterize_image(Layout::RustFFI::FfiImageRasterization const&, NonnullRefPtr<Gfx::Bitmap> target) const;
+    // Has the compositor rasterize the page of the printed document into `target`, a bitmap as rasterize_image() takes,
+    // as big as the page at the scale of the raster, and waits for it to.
+    bool rasterize_printed_page(Layout::RustFFI::PrintedDocument const&, Layout::RustFFI::FfiPrintedPageRaster const&, NonnullRefPtr<Gfx::Bitmap> target) const;
     // Has the compositor draw the recording the document of the host took in last into the target, a bitmap as
     // rasterize_image() takes, the size of the document's viewport. Does not wait for it: the target holds the raster
     // for what is sent to the compositor after this. Returns false if nothing will be drawn.

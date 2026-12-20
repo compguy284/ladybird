@@ -586,6 +586,22 @@ Optional<ElementSnapshot> snapshot_element(Layout::BegunRead const& read, DOM::D
     };
 }
 
+Layout::RustFFI::PrintedDocument* record_printed_document(Layout::BegunRead const& read, DOM::Document& document)
+{
+    auto* host = document_host(document);
+    HTML::PaintConfig paint_config { .records_whole_document = true };
+    if (auto navigable = document.navigable())
+        paint_config = navigable->stamp_paint_config(paint_config);
+    // NB: A printed page shows the document alone, without the overlays of the screen.
+    paint_config.paint_overlay = false;
+    RecordingInputsStorage storage;
+    fill_recording_inputs(storage, read, document, {}, PaintCommandCacheMode::ReadOnly, paint_config, {});
+    // NB: Nor does it show the caret, which is the screen's alone.
+    storage.inputs.caret.kind = Layout::RustFFI::FfiCaretPaintKind::None;
+    RecordingPublishContext publish_context { host, read };
+    return Layout::RustFFI::render_state_record_printed_document(&document, host, &read, viewport_row_slot(read, document), storage.inputs, document.text_fragment_ranges(), recording_publish_callbacks(publish_context));
+}
+
 void render_vector_images(Layout::BegunRead const& read, DOM::Document& document)
 {
     RecordingPublishContext publish_context { document_host(document), read };

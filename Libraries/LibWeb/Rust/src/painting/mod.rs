@@ -37,6 +37,7 @@ pub mod paintable_data;
 pub mod paintable_geometry;
 pub(crate) mod paintable_rows;
 pub(crate) mod presentation;
+pub mod printing;
 pub(crate) mod published_frame;
 pub(crate) mod rasterize;
 pub mod record;

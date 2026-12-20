@@ -72,6 +72,9 @@ WEB_API Optional<ElementSnapshot> snapshot_element(Layout::BegunRead const&, DOM
 // Commits the navigable's next frame, which keeps the display list the compositor has, to the render owner, which
 // presents it with `presentation` beside the event loop.
 WEB_API void commit_unrecorded_frame(Layout::BegunRead const&, DOM::Document&, Compositor::FlightPresentation presentation);
+// Records the whole of the document as it is laid out, for the pages it prints on to be rasterized from. Returns null if
+// it has no box to record. The caller destroys the recording with render_state_printed_document_destroy().
+WEB_API Layout::RustFFI::PrintedDocument* record_printed_document(Layout::BegunRead const&, DOM::Document&);
 // Renders the SVG images of the document's committed frame that waits for them, which only the main thread renders, and
 // hands the frame back to the Paint thread, which presents it with them.
 WEB_API void render_vector_images(Layout::BegunRead const&, DOM::Document&);

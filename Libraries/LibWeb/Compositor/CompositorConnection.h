@@ -42,6 +42,8 @@ namespace Web::Layout::RustFFI {
 
 struct DocumentHost;
 struct FfiImageRasterization;
+struct FfiPrintedPageRaster;
+struct PrintedDocument;
 struct FfiRecordingInputs;
 struct FfiRecordingPublishCallbacks;
 enum class RasterizationOutcome : u8;
@@ -92,6 +94,8 @@ public:
     void commit_placeholder_canvas(Web::Compositor::PlaceholderCanvasLink, Optional<Compositing::CanvasId> source_canvas_id, Gfx::IntSize, bool origin_clean);
     // Has the compositor rasterize `image` into `target`, and waits for it to.
     bool rasterize_image(Layout::RustFFI::FfiImageRasterization const&, NonnullRefPtr<Gfx::Bitmap> target);
+    // Has the compositor rasterize the page of the printed document into `target`, and waits for it to.
+    bool rasterize_printed_page(Layout::RustFFI::PrintedDocument const&, Layout::RustFFI::FfiPrintedPageRaster const&, NonnullRefPtr<Gfx::Bitmap> target);
     // Has the compositor rasterize the recording the document of the host took in last into `target`, which holds the
     // raster for what is sent to the compositor after this.
     bool rasterize_last_recording(Layout::RustFFI::DocumentHost const&, Layout::BegunRead const&, NonnullRefPtr<Gfx::Bitmap> target);

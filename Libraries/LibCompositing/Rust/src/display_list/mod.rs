@@ -19,6 +19,7 @@ pub mod ids;
 pub mod layers;
 pub mod nested_records;
 pub mod placement;
+pub mod printed_page;
 pub mod plane_spaces;
 pub mod raster_caches;
 pub mod raster_inside_context;

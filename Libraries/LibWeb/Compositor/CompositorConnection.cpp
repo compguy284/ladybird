@@ -419,6 +419,17 @@ bool CompositorConnection::rasterize_last_recording(Layout::RustFFI::DocumentHos
     return did_rasterize(Layout::RustFFI::render_state_rasterize_last_recording(m_poster->to_ffi_with_one_reference(), token, &document_host, &read, target.ptr()));
 }
 
+bool CompositorConnection::rasterize_printed_page(Layout::RustFFI::PrintedDocument const& document, Layout::RustFFI::FfiPrintedPageRaster const& page, NonnullRefPtr<Gfx::Bitmap> target)
+{
+    if (!can_send_message_to_compositor())
+        return false;
+
+    // The compositor draws straight into the target, so it has to be memory both processes can map.
+    VERIFY(target->anonymous_buffer().is_valid());
+    auto token = m_next_rasterization_token++;
+    return did_rasterize(Layout::RustFFI::render_state_rasterize_printed_page(to_ffi_with_one_reference(), m_poster->to_ffi_with_one_reference(), token, &document, &page, target.ptr()));
+}
+
 Optional<Snapshot> CompositorConnection::snapshot_image(Layout::RustFFI::FfiImageRasterization const& image, Gfx::IntSize size)
 {
     if (!can_send_message_to_compositor())

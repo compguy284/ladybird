@@ -34,6 +34,7 @@ pub type Gfx_FloatRect = libgfx_rust::FloatRect;
 pub type Gfx_Color = libgfx_rust::Color;
 pub type Compositing_VisualContextTree = Arc<VisualContextTree>;
 pub type Compositing_RasterInsideContext = crate::display_list::raster_inside_context::RasterInsideContext;
+pub type Compositing_PrintedPage = crate::display_list::printed_page::PrintedPage;
 pub type Compositing_ScrollStateSnapshot = crate::scrolling::ScrollStateSnapshot;
 pub type Compositing_DisplayList = SharedDisplayList;
 pub type Compositing_VideoFramePresentationPage = crate::video_frame_presentation_page::VideoFramePresentationPage;

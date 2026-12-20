@@ -1031,6 +1031,59 @@ pub unsafe extern "C" fn render_state_snapshot_element(
     outcome
 }
 
+/// Records the whole of `host`'s document with `inputs` and the viewport `viewport`, as it is laid out for printing,
+/// for its pages to be rasterized from. The recording is not published. Answers null where the viewport has no box to
+/// record.
+///
+/// # Safety
+///
+/// As for [`render_state_record_display_list`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn render_state_record_printed_document(
+    document: &crate::dom::node::NodeCell,
+    host: &crate::render_state::DocumentHost,
+    read: &crate::render_state::BegunRead,
+    viewport: NodeSlotId,
+    inputs: crate::painting::host::FfiRecordingInputs,
+    text_fragment_ranges: ak::Span<'_, crate::dom::range::RangeRef>,
+    publish: crate::painting::host::FfiRecordingPublishCallbacks,
+) -> *mut crate::painting::printing::PrintedDocument {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread(host) };
+    let document_facts = crate::dom::highlight_states::document_recording_facts(
+        &mut main_thread,
+        document,
+        host,
+        read,
+        text_fragment_ranges.as_slice(),
+    );
+    // NB: The recording is the printed document's alone, so it starts afresh and leaves the recorder of the screen be.
+    let mut recorder = crate::painting::record::recorder_state::RecorderState::default();
+    let frame_inputs = frame_inputs(viewport, &inputs, &recorder);
+    // SAFETY: The host lends the input arrays and buffers for this call, and the inputs copy what they read of them.
+    let inputs = unsafe { inputs.recording_inputs(document_facts) };
+    let Some(frozen) = read_arena(
+        host,
+        read,
+        frame_inputs,
+        crate::painting::recording_slot::freeze_recording_frame,
+    ) else {
+        return core::ptr::null_mut();
+    };
+    let device_pixels_per_css_pixel = frozen.tree_inputs.device_pixels_per_css_pixel;
+    let inputs = inputs.for_frame(frozen.tree_inputs, frozen.root_background_source);
+    let frame = frozen.frame;
+    let (pending, recorder) = crate::paint_stage::paint_thread().run(move || {
+        let (pending, _) = crate::painting::recording_slot::record_frame(frame, &mut recorder, viewport, false, inputs);
+        (pending, recorder)
+    });
+    let recording = crate::painting::record::publish::publish_to_host(pending, &recorder, &main_thread, &publish);
+    Box::into_raw(Box::new(crate::painting::printing::PrintedDocument {
+        recording,
+        device_pixels_per_css_pixel,
+    }))
+}
+
 /// Commits the frame of `host`'s document as the rendering update leaves it to the render owner, with `recorder`, which
 /// samples it beside the event loop at `timestamp`, the time of the document's timeline the update sampled its
 /// animations at, and hands it to the Paint thread, which presents it as `seal` sealed it. The frame flies until the

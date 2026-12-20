@@ -716,6 +716,9 @@ interface Internals {
     // prints on and the border boxes of the first elements that the selectors given match, as laid out across them.
     // The document is presented on the screen again before it returns.
     DOMString printLayout(optional PageGeometryInit userAgentGeometry = {}, optional sequence<DOMString> selectors = []);
+    // Prints the document on the paper and margins of the user agent given and draws the page at the index, and reports
+    // the size of its raster and the colors of the raster at the points given, in CSS pixels of the page.
+    DOMString renderPrintedPage(unsigned long pageIndex, optional PageGeometryInit userAgentGeometry = {}, optional PrintedPageRasterOptions options = {});
     // Simulates the window gaining or losing focus (e.g. browser chrome or another window taking focus).
     undefined setPageFocus(boolean hasFocus);
     // Simulates the page being shown or hidden (e.g. switching to another tab). Accepts "visible" or "hidden".
@@ -801,6 +804,14 @@ dictionary PageGeometryInit {
     double marginBottom = 0;
     double marginLeft = 0;
     boolean blank = false;
+};
+
+dictionary PrintedPageRasterOptions {
+    double pixelsPerCssPixel = 1;
+    // The x and y of each point, one after the other.
+    sequence<double> samplePoints = [];
+    // Whether to report the raster as a PNG data URL too.
+    boolean png = false;
 };
 
 dictionary StyleRecordsDumpOptions {

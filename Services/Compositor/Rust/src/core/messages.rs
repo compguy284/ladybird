@@ -322,6 +322,7 @@ impl MessagesFromWebContent<'_> {
             tree,
             scroll_offsets,
             inside_context,
+            printed_page,
             image_frame_ids,
             root_group_color,
         } = match message.rasterization {
@@ -362,6 +363,12 @@ impl MessagesFromWebContent<'_> {
                 ..ReplayFrame::unscrolled(time_ns)
             };
             let mut start = painter.start;
+            if let Some(page) = &printed_page {
+                page.begin_page(painter);
+                start.clip_bounds = start
+                    .clip_bounds
+                    .intersected(libgfx_rust::enclosing_int_rect(page.page_area));
+            }
             let selection = match &inside_context {
                 Some((inside_context, clips_left_to_composite)) => {
                     start.matrix = inside_context.canvas_matrix();
@@ -378,6 +385,9 @@ impl MessagesFromWebContent<'_> {
                 selection,
                 ReplayCanvas::new(start, painter, &mut RasterCaches::default()),
             );
+            if printed_page.is_some() {
+                painter.pop();
+            }
         });
         Ok(success)
     }

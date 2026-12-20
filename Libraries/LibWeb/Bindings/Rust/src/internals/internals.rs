@@ -165,6 +165,12 @@ pub(crate) struct PageGeometryInit {
     pub(crate) blank: bool,
 }
 
+pub(crate) struct PrintedPageRasterOptions {
+    pub(crate) pixels_per_css_pixel: f64,
+    pub(crate) sample_points: Vec<f64>,
+    pub(crate) png: bool,
+}
+
 pub(crate) struct WheelTicks {
     pub(crate) x: Option<f64>,
     pub(crate) y: Option<f64>,
@@ -601,6 +607,22 @@ unsafe extern "C" {
         elements: *const *const NodeCell,
         selector_count: usize,
     ) -> usize;
+    fn web_internals_render_printed_page(
+        exception: *mut HookException,
+        window: *mut c_void,
+        page_index: u32,
+        width: f64,
+        height: f64,
+        margin_top: f64,
+        margin_right: f64,
+        margin_bottom: f64,
+        margin_left: f64,
+        pixels_per_css_pixel: f64,
+        sample_points: *const f64,
+        sample_point_count: usize,
+        png: bool,
+        report: &mut usize,
+    ) -> bool;
     fn web_internals_set_page_focus(window: *mut c_void, has_focus: bool);
     safe fn web_internals_task_queue_length() -> u64;
     fn web_internals_canvas_color_scheme(window: *mut c_void) -> usize;
@@ -4196,6 +4218,37 @@ impl Internals {
                 selectors.len(),
             ))
         })
+    }
+
+    pub(crate) fn render_printed_page(
+        &self,
+        cx: &BrandedCallContext<'_>,
+        page_index: u32,
+        user_agent_geometry: PageGeometryInit,
+        options: PrintedPageRasterOptions,
+    ) -> WebIdlResult<Utf16String> {
+        let mut report = 0;
+        // SAFETY: The window is live, the slot holds no exception, and the sample points are lent for the call.
+        run_internals_steps(cx, |exception| unsafe {
+            web_internals_render_printed_page(
+                exception,
+                self.window.as_ptr(),
+                page_index,
+                user_agent_geometry.width,
+                user_agent_geometry.height,
+                user_agent_geometry.margin_top,
+                user_agent_geometry.margin_right,
+                user_agent_geometry.margin_bottom,
+                user_agent_geometry.margin_left,
+                options.pixels_per_css_pixel,
+                options.sample_points.as_ptr(),
+                options.sample_points.len(),
+                options.png,
+                &mut report,
+            )
+        })?;
+        // SAFETY: The call answered an owned string.
+        Ok(unsafe { Utf16String::from_raw_owned(report) })
     }
 
     pub(crate) fn set_page_focus(&self, _: &BrandedCallContext<'_>, has_focus: bool) -> WebIdlResult<()> {

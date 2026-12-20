@@ -201,6 +201,14 @@ bool CompositorHost::rasterize_last_recording(Layout::RustFFI::DocumentHost cons
     return connection->rasterize_last_recording(document_host, read, move(target));
 }
 
+bool CompositorHost::rasterize_printed_page(Layout::RustFFI::PrintedDocument const& document, Layout::RustFFI::FfiPrintedPageRaster const& page, NonnullRefPtr<Gfx::Bitmap> target) const
+{
+    auto* connection = compositor_connection();
+    if (!connection)
+        return false;
+    return connection->rasterize_printed_page(document, page, move(target));
+}
+
 Optional<Snapshot> CompositorHost::snapshot_image(Layout::RustFFI::FfiImageRasterization const& image, Gfx::IntSize size) const
 {
     auto* connection = compositor_connection();

@@ -13,6 +13,7 @@ use crate::host::WebContentClientId;
 use crate::raster_host::FfiSharedMemoryMapper;
 use libcompositing_rust::display_list::canvas_2d::{Canvas2DTapeSummary, drop_overwritten_draws_of_canvas_2d_tape};
 use libcompositing_rust::display_list::commands::CanvasId;
+use libcompositing_rust::display_list::printed_page::PrintedPage;
 use libcompositing_rust::display_list::raster_inside_context::RasterInsideContext;
 use libcompositing_rust::display_list::storage::{DisplayListStorage, ListChunk, PackedChunkSize};
 use libcompositing_rust::display_list::validate::{ValidationError, validate_canvas_2d_tape};
@@ -67,7 +68,7 @@ impl PreparedWebContentMessage {
                     message.display_list,
                     message.visual_context_tree,
                     message.scroll_offsets,
-                    None,
+                    message.printed_page.map_or(Area::Whole(None), Area::PrintedPage),
                     mapper,
                 ))))
             },
@@ -79,7 +80,7 @@ impl PreparedWebContentMessage {
                         message.display_list,
                         message.visual_context_tree,
                         message.scroll_offsets,
-                        None,
+                        Area::Whole(None),
                         mapper,
                     ),
                 )))
@@ -93,7 +94,7 @@ impl PreparedWebContentMessage {
                         message.display_list,
                         message.visual_context_tree,
                         message.scroll_offsets,
-                        message.inside_context,
+                        Area::Whole(message.inside_context),
                         mapper,
                     ),
                 })))
@@ -309,11 +310,20 @@ pub enum RasterizationFailure {
     Skip(&'static str),
 }
 
+/// What of a display list a rasterization rasterizes.
+enum Area {
+    /// All that it draws, or all that it draws inside a context.
+    Whole(Option<RasterInsideContext>),
+    /// A page of a document laid out for printing.
+    PrintedPage(PrintedPage),
+}
+
 pub struct Rasterization {
     pub storage: Arc<DisplayListStorage>,
     pub tree: Arc<VisualContextTree>,
     pub scroll_offsets: Vec<FloatPoint>,
     pub inside_context: Option<(RasterInsideContext, Vec<bool>)>,
+    pub printed_page: Option<PrintedPage>,
     pub image_frame_ids: Vec<u64>,
     pub root_group_color: Color,
 }
@@ -329,10 +339,15 @@ impl PreparedRasterization {
         display_list: SharedDisplayList,
         tree: Arc<VisualContextTree>,
         scroll_offsets: Vec<FloatPoint>,
-        inside_context: Option<RasterInsideContext>,
+        area: Area,
         mapper: FfiSharedMemoryMapper,
     ) -> Self {
         use RasterizationFailure::{Misbehavior, Receive, Skip};
+
+        let (inside_context, printed_page) = match area {
+            Area::Whole(inside_context) => (inside_context, None),
+            Area::PrintedPage(page) => (Some(page.inside_context), Some(page)),
+        };
 
         let SharedDisplayList {
             chunks_in_paint_order,
@@ -360,6 +375,11 @@ impl PreparedRasterization {
             {
                 return Err(Skip("Display list does not match its visual context tree"));
             }
+            if printed_page.is_some_and(|page| !page.is_valid()) {
+                return Err(Misbehavior(
+                    "WebContent asked to rasterize a printed page whose page area is not a rectangle",
+                ));
+            }
             if let Some(inside_context) = inside_context {
                 if !inside_context.is_valid_under(&tree) {
                     return Err(Misbehavior(
@@ -381,6 +401,7 @@ impl PreparedRasterization {
                 tree,
                 scroll_offsets,
                 inside_context,
+                printed_page,
                 image_frame_ids,
                 root_group_color: properties.root_group_color,
             })

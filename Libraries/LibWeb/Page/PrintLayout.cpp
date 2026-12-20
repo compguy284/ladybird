@@ -4,12 +4,16 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibGfx/Bitmap.h>
+#include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/DOM/Document.h>
+#include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/Layout/LayoutRustFFI.h>
 #include <LibWeb/Layout/NodeArena.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Page/PrintLayout.h>
+#include <LibWeb/Painting/PaintingRustBridge.h>
 
 namespace Web {
 
@@ -61,6 +65,70 @@ PrintLayout::~PrintLayout()
         if (auto document = m_navigable->active_document())
             document->evaluate_media_queries_and_report_changes();
     }
+}
+
+RefPtr<PrintedDocument> PrintLayout::record() const
+{
+    if (!m_navigable || !m_page.has_compositor_host())
+        return {};
+    auto document = m_navigable->active_document();
+    if (!document)
+        return {};
+
+    Layout::ForcedReadScope read { *document };
+    document->update_layout(DOM::UpdateLayoutReason::PrintLayout);
+    if (!document->has_committed_viewport_box())
+        return {};
+
+    document->update_highlight_states_if_needed(read);
+    DOM::RustFFI::rust_html_publish_image_map_areas_if_needed(document.ptr(), document->layout_node_arena().host(), read);
+    // Reading the epoch brings the visual context tree up to date, which the recording freezes.
+    (void)Layout::RustFFI::render_state_visual_context_tree_structural_epoch(document->layout_node_arena().host(), read);
+    // The recording draws the canvases as they are now, which the compositor has to have heard of.
+    m_page.prepare_canvas_contexts_for_compositing();
+    m_page.compositor_host().flush_canvas_2d_stream();
+
+    auto* recording = Painting::record_printed_document(read, *document);
+    if (!recording)
+        return {};
+    return adopt_ref(*new PrintedDocument(m_page, *recording, m_pages));
+}
+
+PrintedDocument::PrintedDocument(Page& page, Layout::RustFFI::PrintedDocument& recording, Vector<PrintedPage> pages)
+    : m_page(page)
+    , m_recording(recording)
+    , m_pages(move(pages))
+{
+}
+
+PrintedDocument::~PrintedDocument()
+{
+    Layout::RustFFI::render_state_printed_document_destroy(&m_recording);
+}
+
+RefPtr<Gfx::Bitmap> PrintedDocument::render_page(size_t index, double pixels_per_css_pixel) const
+{
+    if (!m_page || !m_page->has_compositor_host() || index >= m_pages.size() || !(pixels_per_css_pixel > 0))
+        return {};
+    auto const& page = m_pages[index];
+
+    auto size = page.geometry.size.to_type<double>().scaled(pixels_per_css_pixel).to_rounded<int>();
+    if (size.is_empty())
+        return {};
+    auto bitmap = Gfx::Bitmap::create_shareable(Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, size);
+    if (bitmap.is_error())
+        return {};
+
+    // FIXME: Turn the pages that @page rules give a page-orientation to as they ask.
+    Layout::RustFFI::FfiPrintedPageRaster raster {
+        .document_rect = page.document_rect,
+        .page_area_origin = { page.geometry.margin_left, page.geometry.margin_top },
+        .pixels_per_css_pixel = pixels_per_css_pixel,
+        .paper_color = Gfx::Color::White,
+    };
+    if (!m_page->compositor_host().rasterize_printed_page(m_recording, raster, *bitmap.value()))
+        return {};
+    return bitmap.release_value();
 }
 
 }
