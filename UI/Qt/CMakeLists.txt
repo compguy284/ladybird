@@ -66,6 +66,7 @@ add_library(ladybird_impl STATIC
     PermissionPromptPopover.cpp
     PictureInPictureWindow.cpp
     PlainText.cpp
+    PrintPreviewDialog.cpp
     Popover.cpp
     ProcessManagerWindow.cpp
     RemoteDownloads.cpp

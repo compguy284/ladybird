@@ -538,6 +538,10 @@ impl Handler for Rc<Service> {
     }
 
     view_commands! { find {
+        view_begin_print_session => ViewBeginPrintSession,
+        view_update_print_session => ViewUpdatePrintSession,
+        view_render_printed_page => ViewRenderPrintedPage,
+        view_end_print_session => ViewEndPrintSession,
         view_decline_discard => ViewDeclineDiscard,
         view_unload_by_user => ViewUnloadByUser,
         view_did_show_permission_prompt => ViewDidShowPermissionPrompt,

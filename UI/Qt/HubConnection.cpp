@@ -1194,6 +1194,32 @@ void HubConnection::view_content_blocking_change(u64 view_id, WebView::ContentBl
         view->on_content_blocking_change(move(snapshot));
 }
 
+void HubConnection::view_request_print(u64 view_id)
+{
+    // NB: The page waits until the print session ends, so a view that cannot offer to print ends it right away.
+    if (auto* view = RemoteView::find(view_id); view && view->on_request_print)
+        view->on_request_print();
+    else
+        async_view_end_print_session(view_id);
+}
+
+void HubConnection::view_print_session_update(u64 view_id, u64 generation, Vector<Gfx::FloatSize> page_sizes)
+{
+    if (auto* view = RemoteView::find(view_id); view && view->on_print_session_update)
+        view->on_print_session_update(generation, page_sizes);
+}
+
+void HubConnection::view_printed_page_render(u64 view_id, u64 generation, u64 page_index, Optional<Gfx::ShareableBitmap> bitmap)
+{
+    auto* view = RemoteView::find(view_id);
+    if (!view || !view->on_printed_page_render)
+        return;
+    RefPtr<Gfx::Bitmap const> page_bitmap;
+    if (bitmap.has_value() && bitmap->is_valid())
+        page_bitmap = bitmap->bitmap();
+    view->on_printed_page_render(generation, page_index, move(page_bitmap));
+}
+
 void HubConnection::view_request_alert(u64 view_id, Utf16String message, IPC::Reply<> reply)
 {
     withdraw_when_cancelled(reply, view_id, &RemoteView::on_withdraw_dialog);

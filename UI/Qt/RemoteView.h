@@ -187,6 +187,10 @@ public:
     void node_picker_preview(Web::DevicePixelPoint device_pixel_point) { HubConnection::the().async_view_node_picker_preview(view_id(), move(device_pixel_point)); }
     void node_picker_cancel() { HubConnection::the().async_view_node_picker_cancel(view_id()); }
     WebView::ContentBlockingSnapshot content_blocking_snapshot() const { return m_state.content_blocking_snapshot; }
+    void begin_print_session() { HubConnection::the().async_view_begin_print_session(view_id()); }
+    void update_print_session(u64 generation, Web::PrintSettings const& settings) { HubConnection::the().async_view_update_print_session(view_id(), generation, settings); }
+    void render_printed_page(u64 generation, size_t page_index, double pixels_per_css_pixel) { HubConnection::the().async_view_render_printed_page(view_id(), generation, page_index, pixels_per_css_pixel); }
+    void end_print_session() { HubConnection::the().async_view_end_print_session(view_id()); }
     void color_picker_update(Optional<Color> picked_color, Web::HTML::ColorPickerUpdateState state) { HubConnection::the().async_view_color_picker_update(view_id(), move(picked_color), move(state)); }
     void set_marked_text_from_input_method(Utf16String const& text) { HubConnection::the().async_view_set_marked_text_from_input_method(view_id(), text); }
     void commit_text_from_input_method(Utf16String const& text, i32 replacement_start = 0, i32 replacement_length = 0) { HubConnection::the().async_view_commit_text_from_input_method(view_id(), text, replacement_start, replacement_length); }
@@ -406,6 +410,9 @@ public:
     decltype(Hub::View::on_leave_tooltip_area) on_leave_tooltip_area;
     decltype(Hub::View::on_content_blocking_change) on_content_blocking_change;
     Function<void(Utf16String, IPC::Reply<>)> on_request_alert;
+    decltype(Hub::View::on_request_print) on_request_print;
+    decltype(Hub::View::on_print_session_update) on_print_session_update;
+    decltype(Hub::View::on_printed_page_render) on_printed_page_render;
     decltype(Hub::View::on_withdraw_dialog) on_withdraw_dialog;
     decltype(Hub::View::on_withdraw_date_picker) on_withdraw_date_picker;
     decltype(Hub::View::on_withdraw_file_picker) on_withdraw_file_picker;

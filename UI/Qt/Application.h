@@ -236,6 +236,7 @@ public:
     QAction* reload_bypassing_cache_action() const { return m_reload_bypassing_cache_action; }
 
     QAction* find_in_page_action() const { return m_find_in_page_action; }
+    QAction* print_action() const { return m_print_action; }
 
     QAction* zoom_in_action() const { return m_zoom_in_action; }
     QAction* zoom_out_action() const { return m_zoom_out_action; }
@@ -459,6 +460,7 @@ private:
     QAction* m_search_tabs_action { nullptr };
 
     QAction* m_open_file_action { nullptr };
+    QAction* m_print_action { nullptr };
     QAction* m_open_settings_action { nullptr };
     QAction* m_open_downloads_action { nullptr };
     QAction* m_open_extensions_action { nullptr };

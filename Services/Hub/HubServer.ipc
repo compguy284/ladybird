@@ -20,6 +20,7 @@
 #include <LibWebCommon/MediaSession/MediaSessionState.h>
 #include <LibWebCommon/HTML/VisibilityState.h>
 #include <LibWebCommon/Gamepad/GamepadSnapshot.h>
+#include <LibWebCommon/Page/PrintSettings.h>
 #include <LibWebCommon/Page/SpellingError.h>
 #include <LibWebCommon/Page/TextReplacement.h>
 #include <LibWebCommon/Page/WritingSuggestion.h>
@@ -316,6 +317,10 @@ endpoint HubServer
     view_node_picker_pick(u64 view_id, Web::DevicePixelPoint position) =|
     view_node_picker_preview(u64 view_id, Web::DevicePixelPoint position) =|
     view_node_picker_cancel(u64 view_id) =|
+    view_begin_print_session(u64 view_id) =|
+    view_update_print_session(u64 view_id, u64 generation, Web::PrintSettings settings) =|
+    view_render_printed_page(u64 view_id, u64 generation, u64 page_index, double pixels_per_css_pixel) =|
+    view_end_print_session(u64 view_id) =|
     // username: nothing if the user gave no credentials.
     view_color_picker_update(u64 view_id, Optional<Color> picked_color, Web::HTML::ColorPickerUpdateState state) =|
     view_set_marked_text_from_input_method(u64 view_id, Utf16String text) =|

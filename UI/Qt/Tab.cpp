@@ -35,6 +35,7 @@
 #include <UI/Qt/PageDialogs.h>
 #include <UI/Qt/PagePrompts.h>
 #include <UI/Qt/Popover.h>
+#include <UI/Qt/PrintPreviewDialog.h>
 #include <UI/Qt/SiteSettingsPopover.h>
 #include <UI/Qt/StringUtils.h>
 #include <UI/Qt/SuggestionProvider.h>
@@ -405,6 +406,15 @@ void Tab::initialize(Optional<u64> hub_view_id)
     view().on_web_content_crashed = [this](auto) {
         m_page_dialogs->did_crash();
         m_page_prompts->did_crash();
+        if (m_print_preview)
+            m_print_preview->close();
+    };
+
+    view().on_request_print = [this] {
+        // NB: The page asks to print once at a time, so an open dialog is already for what it asks.
+        if (!m_print_preview)
+            m_print_preview = new PrintPreviewDialog(this, view());
+        m_print_preview->open();
     };
 
     view().on_state_change = [this](Hub::ViewState const& previous_state) {
@@ -1373,6 +1383,12 @@ FindInPageWidget& Tab::ensure_find_in_page()
         m_find_in_page->setVisible(false);
     }
     return *m_find_in_page;
+}
+
+void Tab::print()
+{
+    if (!m_print_preview)
+        view().begin_print_session();
 }
 
 void Tab::show_find_in_page()

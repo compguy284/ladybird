@@ -457,6 +457,27 @@ void View::forward_callbacks_to_ui(bool is_tab)
             }));
         }
     };
+
+    on_request_print = [this] {
+        if (auto* ui = ConnectionFromUI::the())
+            ui->send<Messages::HubClient::ViewRequestPrint>(view_id());
+        else
+            end_print_session();
+    };
+
+    on_print_session_update = [this](u64 generation, auto const& page_sizes) {
+        if (auto* ui = ConnectionFromUI::the())
+            ui->send<Messages::HubClient::ViewPrintSessionUpdate>(view_id(), generation, page_sizes);
+    };
+
+    on_printed_page_render = [this](u64 generation, size_t page_index, RefPtr<Gfx::Bitmap const> bitmap) {
+        if (auto* ui = ConnectionFromUI::the()) {
+            Optional<Gfx::ShareableBitmap> shareable_bitmap;
+            if (bitmap)
+                shareable_bitmap = bitmap->to_shareable_bitmap();
+            ui->send<Messages::HubClient::ViewPrintedPageRender>(view_id(), generation, static_cast<u64>(page_index), move(shareable_bitmap));
+        }
+    };
     on_request_confirm = [this](auto const& message) {
         m_dialog_replies.cancel_all();
         if (auto* ui = ConnectionFromUI::the()) {
