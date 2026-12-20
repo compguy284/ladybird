@@ -1,0 +1,87 @@
+Screen before printing: #a 0,0 800x250, #b 0,250 800x250, #c 0,500 800x400, #d 0,900 800x100, #e 0,1000 800x250
+Boxes laid out across pages, broken where they cross the end of a page and before a forced break:
+matchMedia("print") change: true
+matchMedia("print") change: false
+  page area 700x600, 3 pages
+  page 0: 816x700, document rect [0,0 700x600]
+  page 1: 816x700, document rect [0,600 700x600]
+  page 2: 816x700, document rect [0,1200 700x600]
+  #a: [0,0 700x250] (pages 0-0)
+  #b: [0,250 700x250] (pages 0-0)
+  #c: [0,500 700x400] (pages 0-1)
+  #d: [0,1200 700x100] (pages 2-2)
+  #e: [0,0 0x0] (pages 0-0)
+Screen after printing matches: true
+matchMedia("print") after printing: false
+@page rules set the page area:
+matchMedia("print") change: true
+matchMedia("print") change: false
+  page area 300x400, 4 pages
+  page 0: 400x600, document rect [0,0 300x400]
+  page 1: 400x600, document rect [0,400 300x400]
+  page 2: 400x600, document rect [0,800 300x400]
+  page 3: 400x600, document rect [0,1200 300x400]
+  #a: [0,0 300x250] (pages 0-0)
+  #b: [0,250 300x250] (pages 0-1)
+  #c: [0,500 300x400] (pages 1-2)
+  #d: [0,1200 300x100] (pages 3-3)
+  #e: [0,0 0x0] (pages 0-0)
+Forced breaks before every box:
+matchMedia("print") change: true
+matchMedia("print") change: false
+  page area 700x600, 4 pages
+  page 0: 816x700, document rect [0,0 700x600]
+  page 1: 816x700, document rect [0,600 700x600]
+  page 2: 816x700, document rect [0,1200 700x600]
+  page 3: 816x700, document rect [0,1800 700x600]
+  #a: [0,0 700x250] (pages 0-0)
+  #b: [0,600 700x250] (pages 1-1)
+  #c: [0,1200 700x400] (pages 2-2)
+  #d: [0,1800 700x100] (pages 3-3)
+  #e: [0,0 0x0] (pages 0-0)
+Unbreakable boxes move to the next page:
+matchMedia("print") change: true
+matchMedia("print") change: false
+  page area 700x600, 3 pages
+  page 0: 816x700, document rect [0,0 700x600]
+  page 1: 816x700, document rect [0,600 700x600]
+  page 2: 816x700, document rect [0,1200 700x600]
+  #a: [0,0 700x250] (pages 0-0)
+  #b: [0,250 700x250] (pages 0-0)
+  #c: [0,600 700x400] (pages 1-1)
+  #d: [0,1200 700x100] (pages 2-2)
+  #e: [0,0 0x0] (pages 0-0)
+Breaks avoided between boxes leave breaks inside them:
+matchMedia("print") change: true
+matchMedia("print") change: false
+  page area 700x600, 3 pages
+  page 0: 816x700, document rect [0,0 700x600]
+  page 1: 816x700, document rect [0,600 700x600]
+  page 2: 816x700, document rect [0,1200 700x600]
+  #a: [0,0 700x250] (pages 0-0)
+  #b: [0,250 700x250] (pages 0-0)
+  #c: [0,500 700x400] (pages 0-1)
+  #d: [0,1200 700x100] (pages 2-2)
+  #e: [0,0 0x0] (pages 0-0)
+The first page holds the padding of the root element above its contents:
+matchMedia("print") change: true
+matchMedia("print") change: false
+  page area 700x600, 3 pages
+  page 0: 816x700, document rect [0,0 700x600]
+  page 1: 816x700, document rect [0,600 700x600]
+  page 2: 816x700, document rect [0,1200 700x600]
+  #a: [0,100 700x250] (pages 0-0)
+  #b: [0,350 700x250] (pages 0-0)
+  #c: [0,600 700x400] (pages 1-1)
+  #d: [0,1200 700x100] (pages 2-2)
+  #e: [0,0 0x0] (pages 0-0)
+A document with nothing to print prints on one page:
+matchMedia("print") change: true
+matchMedia("print") change: false
+  page area 700x600, 1 page
+  page 0: 816x700, document rect [0,0 700x600]
+  #a: no element
+  #b: no element
+  #c: no element
+  #d: no element
+  #e: no element

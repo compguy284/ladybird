@@ -3089,6 +3089,26 @@ void LocalNavigable::take_viewport_size_held_for_rendering_update_in_flight()
         set_viewport_size(*size);
 }
 
+void LocalNavigable::set_page_area_size_for_printing(Optional<CSSPixelSize> size)
+{
+    if (m_page_area_size_for_printing == size)
+        return;
+
+    auto previous_viewport_size = viewport_size();
+    m_page_area_size_for_printing = size;
+
+    auto document = active_document();
+    if (!document)
+        return;
+    if (previous_viewport_size != viewport_size())
+        document->invalidate_style_for_viewport_change(previous_viewport_size);
+    document->set_needs_media_query_evaluation_for_viewport_change();
+    // NB: The document is laid out for paged media or for continuous media from here on, even in a viewport of the same
+    //     size.
+    document->set_needs_layout_update(DOM::SetNeedsLayoutReason::NavigableSetViewportSize);
+    document->set_needs_repaint(Badge<HTML::LocalNavigable> {});
+}
+
 void LocalNavigable::set_viewport_size(CSSPixelSize size, InvalidateDisplayList invalidate_display_list)
 {
     // NB: A size set now is newer than any held one.

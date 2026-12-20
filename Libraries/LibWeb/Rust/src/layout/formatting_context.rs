@@ -4364,6 +4364,9 @@ pub(crate) struct LayoutStageFacts {
     pub(crate) viewport_block_size: CssPixels,
     pub(crate) document_in_quirks_mode: bool,
     pub(crate) document_in_limited_quirks_mode: bool,
+    /// The block size of the page area of the pages the document is laid out on, when it is laid out for paged media,
+    /// as for printing. None for continuous media.
+    pub(crate) page_block_size: Option<CssPixels>,
 }
 
 /// What a layout stage computes from: the arena and the layout stage's scratch, borrowed for the
@@ -4901,6 +4904,7 @@ mod baseline_tests {
                 viewport_block_size: CssPixels::from_integer(600),
                 document_in_quirks_mode: false,
                 document_in_limited_quirks_mode: false,
+                page_block_size: None,
             },
         );
         RunState::with_root(pass, parent, Node::INVALID, None, |_, pass| {

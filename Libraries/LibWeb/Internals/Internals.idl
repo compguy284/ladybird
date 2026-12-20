@@ -712,6 +712,10 @@ interface Internals {
     // The size, margins and orientation of the page at an index of the document, starting from 0, as its @page rules
     // set them, with the paper and margins of the user agent given.
     DOMString pageGeometry(unsigned long pageIndex, optional PageGeometryInit userAgentGeometry = {});
+    // Lays the document out for printing on the paper and margins of the user agent given, and reports the pages it
+    // prints on and the border boxes of the first elements that the selectors given match, as laid out across them.
+    // The document is presented on the screen again before it returns.
+    DOMString printLayout(optional PageGeometryInit userAgentGeometry = {}, optional sequence<DOMString> selectors = []);
     // Simulates the window gaining or losing focus (e.g. browser chrome or another window taking focus).
     undefined setPageFocus(boolean hasFocus);
     // Simulates the page being shown or hidden (e.g. switching to another tab). Accepts "visible" or "hidden".

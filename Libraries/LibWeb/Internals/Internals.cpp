@@ -98,6 +98,7 @@
 #include <LibWeb/NotificationsAPI/Notification.h>
 #include <LibWeb/Page/EventHandler.h>
 #include <LibWeb/Page/Page.h>
+#include <LibWeb/Page/PrintLayout.h>
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Painting/HitTestResult.h>
 #include <LibWeb/Painting/PaintingRustBridge.h>
@@ -2923,6 +2924,47 @@ static Utf16String page_geometry(HTML::Window& window, u32 page_index, CSS::Page
         geometry.margin_top, geometry.margin_right, geometry.margin_bottom, geometry.margin_left, orientation);
 }
 
+// NB: The elements are those that the selectors match, or null where one matches none.
+static Utf16String print_layout(HTML::Window& window, CSS::PageGeometry const& user_agent_geometry, ReadonlySpan<Utf16String> selectors, ReadonlySpan<DOM::Element*> elements)
+{
+    Utf16StringBuilder builder;
+    {
+        PrintLayout print_layout { window.page(), user_agent_geometry };
+        auto& document = window.associated_document();
+
+        builder.appendff("page area {}x{}, {} page{}\n", print_layout.page_area_size().width(), print_layout.page_area_size().height(),
+            print_layout.pages().size(), print_layout.pages().size() == 1 ? "" : "s");
+        for (size_t index = 0; index < print_layout.pages().size(); ++index) {
+            auto const& page = print_layout.pages()[index];
+            builder.appendff("page {}: {}x{}, document rect {}\n", index, page.geometry.size.width(), page.geometry.size.height(), page.document_rect);
+        }
+        for (size_t selector_index = 0; selector_index < selectors.size(); ++selector_index) {
+            auto const& selector = selectors[selector_index];
+            auto* element = elements[selector_index];
+            if (!element) {
+                builder.appendff("{}: no element\n", selector);
+                continue;
+            }
+            auto rect = [&] -> CSSPixelRect {
+                Layout::ForcedReadScope read { document };
+                auto const* layout_node = element->layout_node(read);
+                if (!layout_node)
+                    return {};
+                // NB: CSSOM View geometry describes the principal box, which for a table is its table wrapper box.
+                if (auto const* parent = layout_node->parent(); parent && layout_node->display().is_table_inside() && parent->is_table_wrapper())
+                    layout_node = parent;
+                return Painting::bounding_client_rect(*layout_node, Painting::viewport_mapping(document));
+            }();
+            // NB: A box that ends at the very end of a page does not reach onto the next one.
+            auto page_area_block_size = print_layout.page_area_size().height();
+            auto first_page = page_area_block_size > 0 ? (rect.top() / page_area_block_size).to_int() : 0;
+            auto last_page = page_area_block_size > 0 ? (max(rect.top(), rect.bottom() - 1) / page_area_block_size).to_int() : 0;
+            builder.appendff("{}: {} (pages {}-{})\n", selector, rect, first_page, last_page);
+        }
+    }
+    return builder.to_string();
+}
+
 static void set_page_focus(HTML::Window& window, bool has_focus)
 {
     // Publish before dispatching events so a handler's later focus change supersedes this one.
@@ -3649,6 +3691,7 @@ void web_internals_set_user_style(HTML::Window&, FlatPtr source);
 void web_internals_set_preferred_color_scheme(HTML::Window&, FlatPtr color_scheme);
 void web_internals_set_media_type(HTML::Window&, bool print);
 FlatPtr web_internals_page_geometry(HTML::Window&, u32 page_index, double width, double height, double margin_top, double margin_right, double margin_bottom, double margin_left, bool blank);
+FlatPtr web_internals_print_layout(HTML::Window&, double width, double height, double margin_top, double margin_right, double margin_bottom, double margin_left, FlatPtr const* selectors, DOM::Element* const* elements, size_t selector_count);
 void web_internals_set_page_focus(HTML::Window&, bool has_focus);
 u64 web_internals_task_queue_length();
 FlatPtr web_internals_canvas_color_scheme(HTML::Window&);
@@ -4468,16 +4511,31 @@ void web_internals_set_media_type(HTML::Window& window, bool print)
     set_media_type(window, print ? CSS::MediaType::Print : CSS::MediaType::Screen);
 }
 
-FlatPtr web_internals_page_geometry(HTML::Window& window, u32 page_index, double width, double height, double margin_top, double margin_right, double margin_bottom, double margin_left, bool blank)
+static CSS::PageGeometry page_geometry_from(double width, double height, double margin_top, double margin_right, double margin_bottom, double margin_left)
 {
-    CSS::PageGeometry user_agent_geometry {
+    return {
         .size = { CSSPixels::nearest_value_for(width), CSSPixels::nearest_value_for(height) },
         .margin_top = CSSPixels::nearest_value_for(margin_top),
         .margin_right = CSSPixels::nearest_value_for(margin_right),
         .margin_bottom = CSSPixels::nearest_value_for(margin_bottom),
         .margin_left = CSSPixels::nearest_value_for(margin_left),
     };
+}
+
+FlatPtr web_internals_page_geometry(HTML::Window& window, u32 page_index, double width, double height, double margin_top, double margin_right, double margin_bottom, double margin_left, bool blank)
+{
+    auto user_agent_geometry = page_geometry_from(width, height, margin_top, margin_right, margin_bottom, margin_left);
     return page_geometry(window, page_index, user_agent_geometry, blank).into_raw();
+}
+
+FlatPtr web_internals_print_layout(HTML::Window& window, double width, double height, double margin_top, double margin_right, double margin_bottom, double margin_left, FlatPtr const* selectors, DOM::Element* const* elements, size_t selector_count)
+{
+    Vector<Utf16String> selector_strings;
+    selector_strings.ensure_capacity(selector_count);
+    for (size_t index = 0; index < selector_count; ++index)
+        selector_strings.unchecked_append(Utf16String::from_raw(selectors[index]));
+    auto user_agent_geometry = page_geometry_from(width, height, margin_top, margin_right, margin_bottom, margin_left);
+    return print_layout(window, user_agent_geometry, selector_strings, { const_cast<DOM::Element**>(elements), selector_count }).into_raw();
 }
 
 void web_internals_set_page_focus(HTML::Window& window, bool has_focus)

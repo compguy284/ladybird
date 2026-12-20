@@ -348,6 +348,7 @@ set(SOURCES
     NotificationsAPI/Notification.cpp
     Page/EventHandler.cpp
     Page/Page.cpp
+    Page/PrintLayout.cpp
     Page/PageCursor.cpp
     Page/PointersExports.cpp
     Page/RenderingStats.cpp

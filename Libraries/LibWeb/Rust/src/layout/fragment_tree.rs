@@ -139,6 +139,7 @@ pub(crate) enum FcPayload {
     Grid(GridPayload),
     Flex(std::sync::Arc<formatting_context::FlexLayoutData>),
     Multicol(std::sync::Arc<fragmentation::MulticolLayoutData>),
+    Paged(std::sync::Arc<fragmentation::PagedLayoutData>),
     Math(std::sync::Arc<math_formatting_context::MathPaintData>),
     Svg(std::sync::Arc<SvgPayload>),
 }
@@ -269,6 +270,7 @@ impl PartialEq for FcPayload {
             }
             (Self::Flex(left), Self::Flex(right)) => Arc::ptr_eq(left, right),
             (Self::Multicol(left), Self::Multicol(right)) => left == right,
+            (Self::Paged(left), Self::Paged(right)) => left == right,
             (Self::Math(left), Self::Math(right)) => left == right,
             (Self::Svg(left), Self::Svg(right)) => {
                 left.facts == right.facts
@@ -296,6 +298,7 @@ impl FcPayload {
             }
             (Self::Flex(left), Self::Flex(right)) => left == right,
             (Self::Multicol(left), Self::Multicol(right)) => left == right,
+            (Self::Paged(left), Self::Paged(right)) => left == right,
             (Self::Math(left), Self::Math(right)) => left == right,
             (Self::Svg(left), Self::Svg(right)) => {
                 left.facts == right.facts
@@ -320,7 +323,7 @@ impl FcPayload {
                     && svg.text_character_cells.is_none()
                     && svg.text_own_character_cells.is_none()
             }
-            Self::Table(_) | Self::Flex(_) | Self::Multicol(_) | Self::Math(_) => false,
+            Self::Table(_) | Self::Flex(_) | Self::Multicol(_) | Self::Paged(_) | Self::Math(_) => false,
         }
     }
 }
@@ -943,6 +946,13 @@ impl Fragment {
     pub(crate) fn multicol_layout_data(&self) -> Option<&std::sync::Arc<fragmentation::MulticolLayoutData>> {
         match self.payload.as_deref()? {
             FcPayload::Multicol(data) => Some(data),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn paged_layout_data(&self) -> Option<&std::sync::Arc<fragmentation::PagedLayoutData>> {
+        match self.payload.as_deref()? {
+            FcPayload::Paged(data) => Some(data),
             _ => None,
         }
     }

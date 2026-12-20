@@ -260,9 +260,19 @@ public:
     CSSPixelRect to_page_rect(CSSPixelRect const&);
 
     CSSPixelPoint viewport_scroll_offset() const { return m_viewport_scroll_offset; }
-    CSSPixelRect viewport_rect() const { return { m_viewport_scroll_offset, m_viewport_size }; }
-    CSSPixelSize viewport_size() const { return m_viewport_size; }
+    // NB: While the document is laid out for printing, its viewport is the page area of its pages, unscrolled.
+    CSSPixelRect viewport_rect() const
+    {
+        if (m_page_area_size_for_printing.has_value())
+            return { {}, *m_page_area_size_for_printing };
+        return { m_viewport_scroll_offset, m_viewport_size };
+    }
+    CSSPixelSize viewport_size() const { return m_page_area_size_for_printing.value_or(m_viewport_size); }
     void set_viewport_size(CSSPixelSize, InvalidateDisplayList = InvalidateDisplayList::No);
+    // The size of the page area of the pages that the active document is laid out on while it is laid out for printing,
+    // in which it is laid out for paged media. The compositor goes on presenting the viewport of the screen.
+    Optional<CSSPixelSize> page_area_size_for_printing() const { return m_page_area_size_for_printing; }
+    void set_page_area_size_for_printing(Optional<CSSPixelSize>);
     Gfx::IntSize viewport_size_in_device_pixels() const;
     Gfx::IntRect present_viewport_rect() const;
 
@@ -547,6 +557,7 @@ private:
     CSS::SizeWithAspectRatio m_natural_size_of_active_document;
 
     CSSPixelSize m_viewport_size;
+    Optional<CSSPixelSize> m_page_area_size_for_printing;
     Optional<CSSPixelSize> m_viewport_size_held_for_rendering_update_in_flight;
     Optional<CSSPixelRect> m_viewport_intersection;
     CSSPixelPoint m_viewport_scroll_offset;

@@ -140,16 +140,47 @@ pub(crate) fn ceil_divide(value: CssPixels, divisor: usize) -> CssPixels {
     CssPixels::from_raw(((value.raw_value() as i64 + divisor - 1).div_euclid(divisor)) as i32)
 }
 
-pub(crate) fn is_forced_column_break(value: u8) -> bool {
-    value == break_between::COLUMN
+/// https://drafts.csswg.org/css-break-3/#fragmentation-context
+/// The kind of fragmentainer a fragmentation context breaks content into, which decides the breaks that the break
+/// properties force or avoid.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum FragmentationContext {
+    #[default]
+    Columns,
+    Pages,
 }
 
-pub(crate) fn avoids_column_break_between(value: u8) -> bool {
-    matches!(value, break_between::AVOID | break_between::AVOID_COLUMN)
-}
+impl FragmentationContext {
+    // https://drafts.csswg.org/css-break-3/#break-between
+    pub(crate) fn is_forced_break(self, value: u8) -> bool {
+        match self {
+            Self::Columns => value == break_between::COLUMN,
+            // FIXME: Insert a blank page where a left, right, recto or verso break lands on a page of the other side.
+            Self::Pages => matches!(
+                value,
+                break_between::PAGE
+                    | break_between::LEFT
+                    | break_between::RIGHT
+                    | break_between::RECTO
+                    | break_between::VERSO
+            ),
+        }
+    }
 
-pub(crate) fn avoids_column_break_inside(value: u8) -> bool {
-    matches!(value, break_inside::AVOID | break_inside::AVOID_COLUMN)
+    pub(crate) fn avoids_break_between(self, value: u8) -> bool {
+        match self {
+            Self::Columns => matches!(value, break_between::AVOID | break_between::AVOID_COLUMN),
+            Self::Pages => matches!(value, break_between::AVOID | break_between::AVOID_PAGE),
+        }
+    }
+
+    // https://drafts.csswg.org/css-break-3/#break-within
+    pub(crate) fn avoids_break_inside(self, value: u8) -> bool {
+        match self {
+            Self::Columns => matches!(value, break_inside::AVOID | break_inside::AVOID_COLUMN),
+            Self::Pages => matches!(value, break_inside::AVOID | break_inside::AVOID_PAGE),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -157,6 +188,17 @@ pub(crate) struct ColumnRow {
     pub(crate) block_offset: CssPixels,
     pub(crate) block_size: CssPixels,
     pub(crate) column_count: usize,
+}
+
+/// The most pages a document is laid out across, the last of which holds whatever is left of it.
+pub(crate) const MAXIMUM_PAGE_COUNT: usize = 10_000;
+
+/// How the root element of a document laid out for paged media laid the document out across pages.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PagedLayoutData {
+    /// The block size of the page area of each page, which the pages are laid out one under another in.
+    pub(crate) page_block_size: CssPixels,
+    pub(crate) page_count: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -275,6 +317,7 @@ pub(crate) struct FragmentainerOutcome {
 /// breaks, and the memos the columns of a multi-column box share.
 #[derive(Clone)]
 pub(crate) struct FragmentainerSpace {
+    pub(crate) context: FragmentationContext,
     pub(crate) block_size: Option<CssPixels>,
     pub(crate) has_content: bool,
     pub(crate) break_before_is_avoided: bool,

@@ -49,6 +49,7 @@ use crate::bindings::world_realms::principal_realm_of_window;
 use crate::css::font_computer::FontComputerRef;
 use crate::css::font_face::FontFace;
 use crate::dom::document::CppDocument;
+use crate::dom::document_or_shadow_root::invalid_selectors;
 use crate::dom::event::AnyEvent;
 use crate::dom::html_collection::AnyHTMLCollection;
 use crate::dom::node_iterator::node_of_wrapper;
@@ -587,6 +588,18 @@ unsafe extern "C" {
         margin_bottom: f64,
         margin_left: f64,
         blank: bool,
+    ) -> usize;
+    fn web_internals_print_layout(
+        window: *mut c_void,
+        width: f64,
+        height: f64,
+        margin_top: f64,
+        margin_right: f64,
+        margin_bottom: f64,
+        margin_left: f64,
+        selectors: *const usize,
+        elements: *const *const NodeCell,
+        selector_count: usize,
     ) -> usize;
     fn web_internals_set_page_focus(window: *mut c_void, has_focus: bool);
     safe fn web_internals_task_queue_length() -> u64;
@@ -4148,6 +4161,39 @@ impl Internals {
                 user_agent_geometry.margin_bottom,
                 user_agent_geometry.margin_left,
                 user_agent_geometry.blank,
+            ))
+        })
+    }
+
+    pub(crate) fn print_layout(
+        &self,
+        cx: &BrandedCallContext<'_>,
+        user_agent_geometry: PageGeometryInit,
+        selectors: Vec<Utf16String>,
+    ) -> WebIdlResult<Utf16String> {
+        // NB: The first element that each selector matches, or null for one that matches none. The document keeps the
+        //     elements alive for the call.
+        let document = associated_document(cx);
+        let mut elements: Vec<*const NodeCell> = Vec::with_capacity(selectors.len());
+        for selector in &selectors {
+            let element = dom_bindings::query_selector(cx, document, selector).map_err(invalid_selectors)?;
+            elements.push(element.map_or(core::ptr::null(), |element| core::ptr::from_ref(element.cell())));
+        }
+        let selector_words: Vec<usize> = selectors.iter().map(Utf16String::raw_identity).collect();
+        // SAFETY: The window and the elements are live, the selectors are lent for the call, and it answers an owned
+        //         string.
+        Ok(unsafe {
+            Utf16String::from_raw_owned(web_internals_print_layout(
+                self.window.as_ptr(),
+                user_agent_geometry.width,
+                user_agent_geometry.height,
+                user_agent_geometry.margin_top,
+                user_agent_geometry.margin_right,
+                user_agent_geometry.margin_bottom,
+                user_agent_geometry.margin_left,
+                selector_words.as_ptr(),
+                elements.as_ptr(),
+                selectors.len(),
             ))
         })
     }

@@ -251,6 +251,7 @@ enum class InvalidateLayoutTreeReason {
     X(NavigableSelectedText, false)                 \
     X(NavigableViewportScroll, false)               \
     X(NodeNameOrDescription, false)                 \
+    X(PrintLayout, true)                            \
     X(RangeGetClientRects, false)                   \
     X(RasterizeElement, false)                      \
     X(ResolvedCSSStyleDeclarationProperty, false)   \

@@ -245,6 +245,9 @@ pub struct FfiLayoutUpdateDocumentFacts {
     pub suppresses_viewport_scrolling: bool,
     pub viewport_inline_size_raw: i32,
     pub viewport_block_size_raw: i32,
+    /// The block size of the page area of the pages the document is laid out on when it is laid out for paged media, as
+    /// for printing, as raw CSS pixels, or 0 for continuous media.
+    pub page_block_size_raw: i32,
     /// Whether layout measures the inline size of the document's content, as for a page that is as big as its content.
     /// Only a full layout does, so every layout of such a document is one.
     pub measures_content_inline_size: bool,
@@ -999,6 +1002,8 @@ impl LayoutRoundJob {
             viewport_block_size: crate::layout::CssPixels::from_raw(facts.viewport_block_size_raw),
             document_in_quirks_mode: facts.document_in_quirks_mode,
             document_in_limited_quirks_mode: facts.document_in_limited_quirks_mode,
+            page_block_size: (facts.page_block_size_raw > 0)
+                .then(|| crate::layout::CssPixels::from_raw(facts.page_block_size_raw)),
         };
         // The round cannot call the host, which hears of the boxes nodes gain and lose once it is over.
         state.arena_mut().queue_box_presence();
@@ -1526,6 +1531,7 @@ mod tests {
             suppresses_viewport_scrolling: false,
             viewport_inline_size_raw: 0,
             viewport_block_size_raw: 0,
+            page_block_size_raw: 0,
             measures_content_inline_size: false,
             document_style_node: 0,
             has_stale_list_item_counters: false,

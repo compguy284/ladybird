@@ -107,6 +107,15 @@ pub(crate) fn committed_multicol_layout_data(
     })
 }
 
+pub(crate) fn committed_paged_layout_data(
+    arena: &impl GeometryRead,
+    slot: NodeSlotId,
+) -> Option<std::sync::Arc<crate::layout::fragmentation::PagedLayoutData>> {
+    arena.with_committed_fragment_link(slot, |link| {
+        link.and_then(|link| link.fragment.paged_layout_data().cloned())
+    })
+}
+
 pub(crate) fn committed_math_paint_data(
     arena: &impl GeometryRead,
     slot: NodeSlotId,

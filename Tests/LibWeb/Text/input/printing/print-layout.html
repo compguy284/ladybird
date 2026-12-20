@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<style>
+    body {
+        margin: 0;
+    }
+    div {
+        height: 250px;
+    }
+    @media print {
+        /* NB: The output of the test is not part of what it prints. */
+        #out,
+        .screen-only {
+            display: none;
+        }
+    }
+</style>
+<style id="sheet"></style>
+<div id="a"></div>
+<div id="b"></div>
+<div id="c" style="height: 400px"></div>
+<div id="d" style="break-before: page; height: 100px"></div>
+<div id="e" class="screen-only"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const sheet = document.getElementById("sheet");
+        const userAgentGeometry = { width: 816, height: 700, marginTop: 50, marginRight: 58, marginBottom: 50, marginLeft: 58 };
+        const selectors = ["#a", "#b", "#c", "#d", "#e"];
+
+        const rects = () => selectors.map(selector => {
+            const rect = document.querySelector(selector).getBoundingClientRect();
+            return `${selector} ${rect.x},${rect.y} ${rect.width}x${rect.height}`;
+        }).join(", ");
+
+        const check = (label, css, geometry = userAgentGeometry) => {
+            sheet.textContent = css;
+            println(`${label}:`);
+            for (const line of internals.printLayout(geometry, selectors).trimEnd().split("\n"))
+                println(`  ${line}`);
+        };
+
+        const query = matchMedia("print");
+        query.addEventListener("change", event => println(`matchMedia("print") change: ${event.matches}`));
+
+        const screenRects = rects();
+        println(`Screen before printing: ${rects()}`);
+        check("Boxes laid out across pages, broken where they cross the end of a page and before a forced break", "");
+        println(`Screen after printing matches: ${rects() === screenRects}`);
+        println(`matchMedia("print") after printing: ${query.matches}`);
+
+        check("@page rules set the page area", "@page { size: 400px 600px; margin: 100px 50px }");
+        check("Forced breaks before every box", "div { break-before: page }");
+        check("Unbreakable boxes move to the next page", "#c { break-inside: avoid }");
+        check("Breaks avoided between boxes leave breaks inside them", "#b, #c { break-before: avoid-page }");
+        check("The first page holds the padding of the root element above its contents", "html { padding-top: 100px }");
+
+        for (const selector of selectors)
+            document.querySelector(selector).remove();
+        check("A document with nothing to print prints on one page", "");
+    });
+</script>

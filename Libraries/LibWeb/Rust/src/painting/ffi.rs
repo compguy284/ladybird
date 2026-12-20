@@ -179,6 +179,27 @@ pub(crate) fn reset_paint_state(host: &DocumentHost) {
     host.host_tables().recording_traces.borrow_mut().clear();
 }
 
+/// How many pages the committed layout of the document lays it out across, which is 0 unless the document is laid out
+/// for paged media.
+#[unsafe(no_mangle)]
+pub extern "C" fn render_state_committed_page_count(host: &DocumentHost) -> usize {
+    read_arena(host, node_read(), (), |arena, ()| {
+        let viewport = arena.layout_root();
+        if viewport.is_invalid() {
+            return 0;
+        }
+        // NB: The box of the root element lays the document out across pages.
+        let mut child = arena.data(viewport).first_child.get();
+        while !child.is_invalid() {
+            if let Some(data) = crate::painting::paintable_geometry::committed_paged_layout_data(&*arena, child) {
+                return data.page_count;
+            }
+            child = arena.data(child).next_sibling.get();
+        }
+        0
+    })
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn render_state_paintable_scrollable_overflow(
     host: &DocumentHost,
