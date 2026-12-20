@@ -623,6 +623,12 @@ unsafe extern "C" {
         png: bool,
         report: &mut usize,
     ) -> bool;
+    fn web_internals_begin_print_session(window: *mut c_void);
+    fn web_internals_take_print_session_events(
+        window: *mut c_void,
+        events: *mut c_void,
+        append: unsafe extern "C" fn(*mut c_void, usize),
+    );
     fn web_internals_set_page_focus(window: *mut c_void, has_focus: bool);
     safe fn web_internals_task_queue_length() -> u64;
     fn web_internals_canvas_color_scheme(window: *mut c_void) -> usize;
@@ -4249,6 +4255,21 @@ impl Internals {
         })?;
         // SAFETY: The call answered an owned string.
         Ok(unsafe { Utf16String::from_raw_owned(report) })
+    }
+
+    pub(crate) fn begin_print_session(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+        // SAFETY: The window is live.
+        unsafe { web_internals_begin_print_session(self.window.as_ptr()) };
+        Ok(())
+    }
+
+    pub(crate) fn take_print_session_events(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Vec<Utf16String>> {
+        let mut events: Vec<Utf16String> = Vec::new();
+        // SAFETY: The window is live, and the events are lent for the call.
+        unsafe {
+            web_internals_take_print_session_events(self.window.as_ptr(), (&raw mut events).cast(), append_string);
+        }
+        Ok(events)
     }
 
     pub(crate) fn set_page_focus(&self, _: &BrandedCallContext<'_>, has_focus: bool) -> WebIdlResult<()> {

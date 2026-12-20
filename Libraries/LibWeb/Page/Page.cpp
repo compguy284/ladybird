@@ -7,6 +7,7 @@
  */
 
 #include <AK/AnyOf.h>
+#include <AK/ScopeGuard.h>
 #include <AK/SourceLocation.h>
 #include <AK/TemporaryChange.h>
 #include <AK/Utf16StringBuilder.h>
@@ -56,6 +57,7 @@
 #include <LibWeb/MediaSession/ActiveMediaSessionTracker.h>
 #include <LibWeb/NotificationsAPI/Notification.h>
 #include <LibWeb/Page/Page.h>
+#include <LibWeb/Page/PrintSession.h>
 #include <LibWeb/Page/RenderingStats.h>
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Painting/PaintFacts.h>
@@ -1494,6 +1496,55 @@ void Page::did_request_alert(Utf16String const& message)
         page.own_dialog_closed();
     }));
     spin_event_loop_until_own_dialog_closed(Web::HTML::current_settings_object().responsible_event_loop());
+}
+
+void Page::did_request_print()
+{
+    // NB: A document that asks to print while the page waits for the user to print is not printed again.
+    if (m_print_session)
+        return;
+    if (!m_client->page_did_request_print())
+        return;
+
+    PrintSession print_session { *this };
+    m_print_session = &print_session;
+    m_print_session_ended = false;
+    note_print_session_event_for_testing("begin"_string);
+    ScopeGuard end_session = [&] {
+        m_print_session = nullptr;
+        note_print_session_event_for_testing("end"_string);
+    };
+
+    auto pause_handle = Web::HTML::current_settings_object().responsible_event_loop().pause();
+    Web::Platform::EventLoopPlugin::the().spin_until(GC::create_function(heap(), GC::captures(*this), [](Page& page) {
+        return page.m_print_session_ended || page.has_been_discarded() || !page.client().is_connection_open();
+    }));
+}
+
+void Page::begin_print_session()
+{
+    if (!has_local_traversable())
+        return;
+    auto document = local_traversable()->active_document();
+    if (!document)
+        return;
+    HTML::queue_global_task(HTML::Task::Source::UserInteraction, HTML::relevant_settings_object(*document), GC::create_function(heap(), GC::captures(*document), [](DOM::Document& document) {
+        // NB: Pausing reads the current global object, and no script runs here to give one.
+        HTML::TemporaryExecutionContext context { document.relevant_settings_object() };
+        document.run_the_printing_steps();
+    }));
+}
+
+void Page::end_print_session()
+{
+    if (m_print_session)
+        m_print_session_ended = true;
+}
+
+void Page::note_print_session_event_for_testing(String event)
+{
+    if (HTML::Window::in_test_mode())
+        m_print_session_events_for_testing.append(move(event));
 }
 
 bool Page::did_request_before_unload(HTML::CrossProcessId check_id, String const& source, HTML::EventLoop& event_loop)

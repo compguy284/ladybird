@@ -4538,11 +4538,15 @@ void Document::run_the_printing_steps()
     //    any child navigable in it.
     fire_print_event(HTML::EventNames::beforeprint);
 
-    // FIXME: 4. The user agent should offer the user the opportunity to obtain a physical form (or the representation of
-    //           a physical form) of document. The user agent may wait for the user to either accept or decline before
-    //           returning; if so, the user agent must pause while the method is waiting. Even if the user agent doesn't
-    //           wait at this point, the user agent must use the state of the relevant documents as they are at this
-    //           point in the algorithm if and when it eventually creates the alternate form.
+    // 4. The user agent should offer the user the opportunity to obtain a physical form (or the representation of a
+    //    physical form) of document. The user agent may wait for the user to either accept or decline before returning;
+    //    if so, the user agent must pause while the method is waiting. Even if the user agent doesn't wait at this
+    //    point, the user agent must use the state of the relevant documents as they are at this point in the algorithm
+    //    if and when it eventually creates the alternate form.
+    // FIXME: Offer to print documents of nested navigables, and documents of pages without a top-level traversable
+    //        in this process, by themselves.
+    if (auto navigable = this->navigable(); navigable && navigable->is_top_level_traversable())
+        page().did_request_print();
 
     // 5. The user agent must fire an event named afterprint at the relevant global object of document, as well as any
     //    child navigables in it.

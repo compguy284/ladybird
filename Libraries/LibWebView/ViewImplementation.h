@@ -65,6 +65,7 @@
 #include <LibWebCommon/Page/EventResult.h>
 #include <LibWebCommon/Page/InputEvent.h>
 #include <LibWebCommon/Page/PageId.h>
+#include <LibWebCommon/Page/PrintSettings.h>
 #include <LibWebCommon/Page/QueuedInputEvent.h>
 #include <LibWebCommon/Page/ScreenWakeLockState.h>
 #include <LibWebCommon/Page/ViewportIsFullscreen.h>
@@ -615,6 +616,20 @@ public:
     Web::ViewportIsFullscreen is_fullscreen() const { return m_is_fullscreen; }
 
     void alert_closed();
+
+    // Asks the page to run the printing steps for its top-level document, as though the document asked to print.
+    void begin_print_session();
+    bool has_print_session() const { return m_print_session_page; }
+    // Lays the document out for the settings. Each call numbers its settings by a generation newer than the last, which
+    // on_print_session_update and on_printed_page_render are given back.
+    void update_print_session(u64 generation, Web::PrintSettings const&);
+    void render_printed_page(u64 generation, size_t page_index, double pixels_per_css_pixel);
+    // Lets the page go on, whether or not the user printed the document.
+    void end_print_session();
+
+    void did_request_print(Badge<WebContentPage>, WebContentPage&);
+    void did_update_print_session(Badge<WebContentPage>, WebContentPage&, u64 generation, Vector<Gfx::FloatSize> page_sizes);
+    void did_render_printed_page(Badge<WebContentPage>, WebContentPage&, u64 generation, size_t page_index, RefPtr<Gfx::Bitmap const>);
     void before_unload_closed(bool accepted);
     void confirm_closed(bool accepted);
     void prompt_closed(Optional<Utf16String> const& response);
@@ -813,6 +828,12 @@ public:
     Function<void()> on_withdraw_dialog;
     Function<void()> on_withdraw_date_picker;
     Function<void()> on_withdraw_file_picker;
+    // The page waits until end_print_session(), while the user decides whether to print its top-level document.
+    Function<void()> on_request_print;
+    // The sizes of the pages, in CSS pixels, that the settings of the generation lay the document out on.
+    Function<void(u64 generation, Vector<Gfx::FloatSize> const& page_sizes)> on_print_session_update;
+    // A page drawn, or null for settings that newer ones replaced, or a page that is not there.
+    Function<void(u64 generation, size_t page_index, RefPtr<Gfx::Bitmap const>)> on_printed_page_render;
     Function<void(String const& source, Function<void(bool)> on_complete)> on_request_before_unload;
     Function<void(Utf16String const& message)> on_request_confirm;
     Function<void(Utf16String const& message, Utf16String const& default_)> on_request_prompt;
@@ -1496,6 +1517,7 @@ protected:
     Web::ViewportIsFullscreen m_is_fullscreen { Web::ViewportIsFullscreen::No };
 
     RefPtr<WebContentPage> m_color_picker_page;
+    RefPtr<WebContentPage> m_print_session_page;
     RefPtr<WebContentPage> m_date_picker_page;
     Optional<IPC::Reply<Optional<Utf16String>>> m_date_picker_reply;
     RefPtr<WebContentPage> m_file_picker_page;

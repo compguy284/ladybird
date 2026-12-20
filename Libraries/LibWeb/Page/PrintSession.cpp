@@ -1,0 +1,64 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+#include <AK/StringBuilder.h>
+#include <LibGfx/Bitmap.h>
+#include <LibWeb/Page/Page.h>
+#include <LibWeb/Page/PrintLayout.h>
+#include <LibWeb/Page/PrintSession.h>
+
+namespace Web {
+
+PrintSession::PrintSession(Page& page)
+    : m_page(page)
+{
+}
+
+PrintSession::~PrintSession() = default;
+
+Vector<CSSPixelSize> PrintSession::update(u64 generation, PrintSettings const& settings)
+{
+    m_generation = generation;
+    m_document = nullptr;
+
+    CSS::PageGeometry user_agent_geometry {
+        .size = { CSSPixels::nearest_value_for(settings.paper_width), CSSPixels::nearest_value_for(settings.paper_height) },
+        .margin_top = CSSPixels::nearest_value_for(settings.margin_top),
+        .margin_right = CSSPixels::nearest_value_for(settings.margin_right),
+        .margin_bottom = CSSPixels::nearest_value_for(settings.margin_bottom),
+        .margin_left = CSSPixels::nearest_value_for(settings.margin_left),
+    };
+    // NB: The recording outlives the layout, so the document is presented on the screen again while the user looks at
+    //     its pages.
+    {
+        PrintLayout print_layout { m_page, user_agent_geometry };
+        m_document = print_layout.record();
+    }
+
+    Vector<CSSPixelSize> page_sizes;
+    if (m_document) {
+        for (auto const& page : m_document->pages())
+            page_sizes.append(page.geometry.size);
+    }
+    StringBuilder event;
+    event.appendff("update {}: {} page{}", generation, page_sizes.size(), page_sizes.size() == 1 ? "" : "s");
+    for (auto const& size : page_sizes)
+        event.appendff(" {}x{}", size.width(), size.height());
+    m_page.note_print_session_event_for_testing(event.to_string_without_validation());
+    return page_sizes;
+}
+
+RefPtr<Gfx::Bitmap> PrintSession::render_page(u64 generation, size_t index, double pixels_per_css_pixel)
+{
+    if (generation != m_generation || !m_document)
+        return {};
+    auto bitmap = m_document->render_page(index, pixels_per_css_pixel);
+    if (bitmap)
+        m_page.note_print_session_event_for_testing(MUST(String::formatted("render {}: page {} at {}, {}x{}", generation, index, pixels_per_css_pixel, bitmap->width(), bitmap->height())));
+    return bitmap;
+}
+
+}

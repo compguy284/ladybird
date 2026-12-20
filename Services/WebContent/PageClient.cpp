@@ -1920,6 +1920,13 @@ void PageClient::page_did_request_alert(Utf16String const& message, GC::Ref<GC::
         m_webdriver->page_did_open_dialog({});
 }
 
+bool PageClient::page_did_request_print()
+{
+    // FIXME: Let WebDriver know that the page waits for the user to print, so that its sessions do not hang.
+    client().async_did_request_print(m_id);
+    return true;
+}
+
 void PageClient::page_did_request_before_unload(Web::HTML::CrossProcessId check_id, String const& source, GC::Ref<GC::Function<void(bool)>> callback)
 {
     client().async_did_request_before_unload(m_id, check_id, source, m_requests.track([callback = GC::Root { callback }](IPC::ReplyOr<bool> reply) {

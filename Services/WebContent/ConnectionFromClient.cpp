@@ -82,6 +82,7 @@
 #include <LibWeb/Loader/SourceHighlighter.h>
 #include <LibWeb/Namespace.h>
 #include <LibWeb/Page/EventHandler.h>
+#include <LibWeb/Page/PrintSession.h>
 #include <LibWeb/Page/RenderingStats.h>
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Painting/DocumentPaintState.h>
@@ -3901,6 +3902,55 @@ void ConnectionFromClient::color_picker_update(Web::PageId page_id, Optional<Col
 {
     if (auto page = this->page(page_id); page.has_value())
         page->page().color_picker_update(picked_color, state);
+}
+
+void ConnectionFromClient::begin_print_session(Web::PageId page_id)
+{
+    if (auto page = this->page(page_id); page.has_value())
+        page->page().begin_print_session();
+}
+
+// NB: A message about a print session that already ended is ignored, as the user agent may send it before it learns
+//     that the session ended.
+void ConnectionFromClient::update_print_session(Web::PageId page_id, u64 generation, Web::PrintSettings settings)
+{
+    auto page = this->page(page_id);
+    if (!page.has_value())
+        return;
+    auto* print_session = page->page().print_session();
+    if (!print_session)
+        return;
+
+    auto page_sizes = print_session->update(generation, settings);
+    Vector<Gfx::FloatSize> sizes;
+    sizes.ensure_capacity(page_sizes.size());
+    for (auto const& size : page_sizes)
+        sizes.unchecked_append(size.to_type<float>());
+    async_did_update_print_session(page_id, generation, move(sizes));
+}
+
+void ConnectionFromClient::render_printed_page(Web::PageId page_id, u64 generation, u64 page_index, double pixels_per_css_pixel)
+{
+    auto page = this->page(page_id);
+    if (!page.has_value())
+        return;
+    auto* print_session = page->page().print_session();
+    if (!print_session)
+        return;
+
+    Optional<Gfx::ShareableBitmap> bitmap;
+    // NB: Bitmaps of over 16 device pixels per CSS pixel are too big to be of use to anyone.
+    if (isfinite(pixels_per_css_pixel) && pixels_per_css_pixel > 0 && pixels_per_css_pixel <= 16) {
+        if (auto page_bitmap = print_session->render_page(generation, page_index, pixels_per_css_pixel))
+            bitmap = page_bitmap->to_shareable_bitmap();
+    }
+    async_did_render_printed_page(page_id, generation, page_index, move(bitmap));
+}
+
+void ConnectionFromClient::end_print_session(Web::PageId page_id)
+{
+    if (auto page = this->page(page_id); page.has_value())
+        page->page().end_print_session();
 }
 
 void ConnectionFromClient::set_spell_checking_available(Web::PageId page_id, bool available)

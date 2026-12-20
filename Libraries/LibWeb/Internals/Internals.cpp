@@ -3006,6 +3006,16 @@ static WebIDL::ExceptionOr<Utf16String> render_printed_page(HTML::Window& window
     return builder.to_string();
 }
 
+static void begin_print_session(HTML::Window& window)
+{
+    window.page().begin_print_session();
+}
+
+static Vector<String> take_print_session_events(HTML::Window& window)
+{
+    return window.page().take_print_session_events_for_testing();
+}
+
 static void set_page_focus(HTML::Window& window, bool has_focus)
 {
     // Publish before dispatching events so a handler's later focus change supersedes this one.
@@ -3734,6 +3744,8 @@ void web_internals_set_media_type(HTML::Window&, bool print);
 FlatPtr web_internals_page_geometry(HTML::Window&, u32 page_index, double width, double height, double margin_top, double margin_right, double margin_bottom, double margin_left, bool blank);
 FlatPtr web_internals_print_layout(HTML::Window&, double width, double height, double margin_top, double margin_right, double margin_bottom, double margin_left, FlatPtr const* selectors, DOM::Element* const* elements, size_t selector_count);
 bool web_internals_render_printed_page(DOM::RustFFI::HookException*, HTML::Window&, u32 page_index, double width, double height, double margin_top, double margin_right, double margin_bottom, double margin_left, double pixels_per_css_pixel, double const* sample_points, size_t sample_point_count, bool png, FlatPtr& report);
+void web_internals_begin_print_session(HTML::Window&);
+void web_internals_take_print_session_events(HTML::Window&, void* events, void (*append)(void*, FlatPtr));
 void web_internals_set_page_focus(HTML::Window&, bool has_focus);
 u64 web_internals_task_queue_length();
 FlatPtr web_internals_canvas_color_scheme(HTML::Window&);
@@ -4588,6 +4600,17 @@ bool web_internals_render_printed_page(DOM::RustFFI::HookException* exception, H
         return false;
     report = result.release_value().into_raw();
     return true;
+}
+
+void web_internals_begin_print_session(HTML::Window& window)
+{
+    begin_print_session(window);
+}
+
+void web_internals_take_print_session_events(HTML::Window& window, void* events, void (*append)(void*, FlatPtr))
+{
+    for (auto const& event : take_print_session_events(window))
+        append(events, Utf16String::from_utf8(event).into_raw());
 }
 
 void web_internals_set_page_focus(HTML::Window& window, bool has_focus)

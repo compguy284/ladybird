@@ -4856,6 +4856,24 @@ void WebContentPage::did_request_alert(Utf16String message, IPC::Reply<> reply)
     view().on_request_alert(message);
 }
 
+void WebContentPage::did_request_print()
+{
+    view().did_request_print({}, *this);
+}
+
+void WebContentPage::did_update_print_session(u64 generation, Vector<Gfx::FloatSize> page_sizes)
+{
+    view().did_update_print_session({}, *this, generation, move(page_sizes));
+}
+
+void WebContentPage::did_render_printed_page(u64 generation, u64 page_index, Optional<Gfx::ShareableBitmap> bitmap)
+{
+    RefPtr<Gfx::Bitmap const> page_bitmap;
+    if (bitmap.has_value() && bitmap->is_valid())
+        page_bitmap = bitmap->bitmap();
+    view().did_render_printed_page({}, *this, generation, page_index, move(page_bitmap));
+}
+
 static HashTable<String>& origins_with_before_unload_prompts_for_testing()
 {
     static NeverDestroyed<HashTable<String>> origins;

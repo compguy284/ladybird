@@ -398,6 +398,17 @@ public:
 
     Optional<Utf16String> did_request_prompt(Utf16String const& message, Utf16String const& default_);
 
+    // https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#printing-steps
+    // Offers the user the opportunity to print the top-level document, and pauses until they accept or decline it.
+    void did_request_print();
+    // Runs the printing steps for the top-level document, as the user asked the user agent to print it.
+    void begin_print_session();
+    PrintSession* print_session() { return m_print_session; }
+    void end_print_session();
+    // NB: Only tests read what print sessions were asked, so it is noted only for them.
+    void note_print_session_event_for_testing(String event);
+    Vector<String> take_print_session_events_for_testing() { return move(m_print_session_events_for_testing); }
+
     using PendingDialog = Web::PendingDialog;
     void did_open_dialog_in_another_process(PendingDialog, Utf16String const& message);
     bool has_pending_dialog() const { return pending_dialog() != PendingDialog::None; }
@@ -765,6 +776,9 @@ private:
     ShownDialog m_dialog_of_another_process;
     bool m_dialog_accepted { false };
     Optional<Utf16String> m_prompt_response;
+    PrintSession* m_print_session { nullptr };
+    bool m_print_session_ended { false };
+    Vector<String> m_print_session_events_for_testing;
     GC::Ptr<GC::Function<void()>> m_on_pending_dialog_closed;
 
     // The checks if unloading is canceled that are still running. They wait on tasks and dialogs that may never come
@@ -1016,6 +1030,9 @@ public:
     virtual void page_did_change_favicon(HTML::CrossProcessId, Optional<URL::URL> const&, Optional<Gfx::Bitmap const&>, HTML::FaviconChangeCause) { }
     virtual void page_did_change_media_session_state(Optional<MediaSession::MediaSessionState> const&) { }
     virtual void page_did_request_alert(Utf16String const&, GC::Ref<GC::Function<void()>> callback) { callback->function()(); }
+    // Returns whether the client offers the user the opportunity to print the top-level document, in which case it ends
+    // the print session once they accept or decline it.
+    virtual bool page_did_request_print() { return false; }
     virtual void page_did_request_before_unload(HTML::CrossProcessId, String const&, GC::Ref<GC::Function<void(bool)>> callback) { callback->function()(true); }
     virtual void page_did_request_confirm(Utf16String const&, GC::Ref<GC::Function<void(bool)>> callback) { callback->function()(false); }
     virtual void page_did_request_prompt(Utf16String const&, Utf16String const&, GC::Ref<GC::Function<void(Optional<Utf16String>)>> callback) { callback->function()({}); }

@@ -719,6 +719,10 @@ interface Internals {
     // Prints the document on the paper and margins of the user agent given and draws the page at the index, and reports
     // the size of its raster and the colors of the raster at the points given, in CSS pixels of the page.
     DOMString renderPrintedPage(unsigned long pageIndex, optional PageGeometryInit userAgentGeometry = {}, optional PrintedPageRasterOptions options = {});
+    // Runs the printing steps for the top-level document as though the user asked to print it, in a task.
+    undefined beginPrintSession();
+    // What the print sessions of the page were asked since the last call, oldest first.
+    sequence<DOMString> takePrintSessionEvents();
     // Simulates the window gaining or losing focus (e.g. browser chrome or another window taking focus).
     undefined setPageFocus(boolean hasFocus);
     // Simulates the page being shown or hidden (e.g. switching to another tab). Accepts "visible" or "hidden".

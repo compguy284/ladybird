@@ -56,6 +56,7 @@ namespace Web {
 class EventHandler;
 class Page;
 class PageClient;
+class PrintSession;
 class Resource;
 class ResourceLoader;
 class XMLParser;

@@ -349,6 +349,7 @@ set(SOURCES
     Page/EventHandler.cpp
     Page/Page.cpp
     Page/PrintLayout.cpp
+    Page/PrintSession.cpp
     Page/PageCursor.cpp
     Page/PointersExports.cpp
     Page/RenderingStats.cpp

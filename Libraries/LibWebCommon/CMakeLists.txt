@@ -150,6 +150,7 @@ compile_ipc(Page/AsyncScrollNodeStableID.ipc Page/AsyncScrollNodeStableIDCodecs.
 compile_ipc(Page/InputEvent.ipc Page/InputEventCodecs.h)
 compile_ipc(Page/InputRoutingDecision.ipc Page/InputRoutingDecisionCodecs.h)
 compile_ipc(Page/InputTrace.ipc Page/InputTraceCodecs.h)
+compile_ipc(Page/PrintSettings.ipc Page/PrintSettingsCodecs.h)
 compile_ipc(Page/TextEditingCommand.ipc Page/TextEditingCommandCodecs.h)
 compile_ipc(PixelUnits.ipc PixelUnitsCodecs.h)
 compile_ipc(ServiceWorker/CacheStorageTypes.ipc ServiceWorker/CacheStorageTypesCodecs.h)

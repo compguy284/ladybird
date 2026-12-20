@@ -1,0 +1,17 @@
+window.print():
+beforeprint, afterprint, print() returned, timeout
+begin
+update 1: 1 page 816x1056
+update 2: 3 pages 400x300 400x300 400x300
+render 2: page 2 at 2, 800x600
+end
+As the user asks to print:
+beginPrintSession() returned, beforeprint, afterprint
+begin
+update 1: 1 page 816x1056
+update 2: 3 pages 400x300 400x300 400x300
+render 2: page 2 at 2, 800x600
+end
+Nested document:
+beforeprint in frame, afterprint in frame
+0 print session events

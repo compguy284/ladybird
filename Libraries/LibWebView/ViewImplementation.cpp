@@ -3941,6 +3941,53 @@ static bool another_page_awaits(RefPtr<WebContentPage> const& owner, WebContentP
     return owner && owner->is_open() && owner.ptr() != &requesting_page;
 }
 
+void ViewImplementation::begin_print_session()
+{
+    page().async_begin_print_session();
+}
+
+void ViewImplementation::update_print_session(u64 generation, Web::PrintSettings const& settings)
+{
+    if (m_print_session_page)
+        m_print_session_page->async_update_print_session(generation, settings);
+}
+
+void ViewImplementation::render_printed_page(u64 generation, size_t page_index, double pixels_per_css_pixel)
+{
+    if (m_print_session_page)
+        m_print_session_page->async_render_printed_page(generation, page_index, pixels_per_css_pixel);
+}
+
+void ViewImplementation::end_print_session()
+{
+    if (auto print_session_page = move(m_print_session_page))
+        print_session_page->async_end_print_session();
+}
+
+void ViewImplementation::did_request_print(Badge<WebContentPage>, WebContentPage& requesting_page)
+{
+    // NB: The user prints one document of a tab at a time. Documents that ask while another one prints, or that have no
+    //     one to ask, are not printed.
+    if (another_page_awaits(m_print_session_page, requesting_page) || !on_request_print) {
+        requesting_page.async_end_print_session();
+        return;
+    }
+    m_print_session_page = requesting_page;
+    on_request_print();
+}
+
+void ViewImplementation::did_update_print_session(Badge<WebContentPage>, WebContentPage& page, u64 generation, Vector<Gfx::FloatSize> page_sizes)
+{
+    if (m_print_session_page.ptr() == &page && on_print_session_update)
+        on_print_session_update(generation, page_sizes);
+}
+
+void ViewImplementation::did_render_printed_page(Badge<WebContentPage>, WebContentPage& page, u64 generation, size_t page_index, RefPtr<Gfx::Bitmap const> bitmap)
+{
+    if (m_print_session_page.ptr() == &page && on_printed_page_render)
+        on_printed_page_render(generation, page_index, move(bitmap));
+}
+
 void ViewImplementation::did_request_color_picker(Badge<WebContentPage>, WebContentPage& requesting_page, Color current_color)
 {
     if (another_page_awaits(m_color_picker_page, requesting_page)) {
@@ -5719,6 +5766,9 @@ ViewImplementation::CrashState ViewImplementation::crash_state_for_web_content_p
 
 void ViewImplementation::handle_web_content_process_crash(WebContentCrashReason crash_reason, CrashState crash_state)
 {
+    // The crashed process had the page that printed, which the UI is told of through on_web_content_crashed.
+    m_print_session_page.clear();
+
     set_loading_state(false);
     traversable().clear_ongoing_navigation();
     traversable().clear_active_document_load();

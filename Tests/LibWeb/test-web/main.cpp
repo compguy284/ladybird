@@ -1209,6 +1209,30 @@ static void set_ui_callbacks_for_tests(TestWebView& view, TestRunContext& contex
         view.alert_closed();
     };
 
+    // For tests, go through a print session as a user who changes the paper once would, then print nothing. The page
+    // notes what it was asked, which tests read with internals.takePrintSessionEvents().
+    view.on_request_print = [&view] {
+        view.update_print_session(1, {});
+    };
+
+    view.on_print_session_update = [&view](u64 generation, auto const& page_sizes) {
+        if (generation == 1) {
+            view.update_print_session(2, { .paper_width = 400, .paper_height = 300, .margin_top = 20, .margin_right = 20, .margin_bottom = 20, .margin_left = 20 });
+            // NB: The settings of this generation were replaced, so the page is not drawn.
+            view.render_printed_page(1, 0, 1);
+            return;
+        }
+        if (page_sizes.is_empty())
+            view.end_print_session();
+        else
+            view.render_printed_page(2, page_sizes.size() - 1, 2);
+    };
+
+    view.on_printed_page_render = [&view](u64 generation, auto, auto) {
+        if (generation == 2)
+            view.end_print_session();
+    };
+
     view.on_web_content_crashed = [&view, &context, &test_run_capture](auto crash_reason) {
         test_run_capture.write_test_output(view);
 
