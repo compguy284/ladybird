@@ -49,6 +49,7 @@ class BookmarkPopover;
 class BrowserWindow;
 enum class ChromeIcon;
 class MessagePopover;
+class PrintPreviewDialog;
 class PagePrompts;
 
 class HyperlinkLabel final : public QLabel {
@@ -144,6 +145,9 @@ public:
     void show_find_in_page();
     void find_previous();
     void find_next();
+
+    // Asks the page to print its top-level document, which offers the user the opportunity to print it.
+    void print();
 
     enum class CloseDecision {
         Approved,
@@ -331,6 +335,7 @@ private:
     Optional<Compositing::CompositorLayersDescription> m_compositor_layers;
 
     PageDialogs* m_page_dialogs { nullptr };
+    QPointer<PrintPreviewDialog> m_print_preview;
     OwnPtr<PagePrompts> m_page_prompts;
 
     Function<void(Tab&, CloseDecision)> m_on_close_decision;
