@@ -5373,6 +5373,7 @@ mod replaced_ratio_tests {
                 document_in_quirks_mode: false,
                 document_in_limited_quirks_mode: false,
                 document_svg_fills_viewport: false,
+                page_block_size: None,
             },
         );
         let result = RunState::with_root(pass, node, Node::INVALID, None, |state, pass| {

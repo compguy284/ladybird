@@ -210,8 +210,13 @@ public:
     CSSPixelPoint to_page_position(CSSPixelPoint);
     CSSPixelRect to_page_rect(CSSPixelRect);
 
+    // NB: While the document is laid out for printing, its viewport is the page area of its pages, unscrolled.
     CSSPixelRect viewport_rect() const { return m_local_core.viewport_rect; }
     CSSPixelSize viewport_size() const { return m_local_core.viewport_rect.size(); }
+    // The size of the page area of the pages that the active document is laid out on while it is laid out for printing,
+    // in which it is laid out for paged media. The compositor goes on presenting the viewport of the screen.
+    Optional<CSSPixelSize> page_area_size_for_printing() const;
+    void set_page_area_size_for_printing(Optional<CSSPixelSize>);
     void set_viewport_size(CSSPixelSize, CSS::StyleEngineFFI::DisplayListInvalidation = CSS::StyleEngineFFI::DisplayListInvalidation::No);
 
     // Gives the navigable the viewport that the box of its container shows it in: one of `size`, in the CSS pixels of
@@ -405,6 +410,10 @@ private:
     CSS::SizeWithAspectRatio m_natural_size_of_active_document;
 
     Optional<CSSPixelSize> m_held_viewport_size;
+    // The viewport that the compositor presents, which is that of the document unless it is laid out for printing.
+    CSSPixelRect screen_viewport_rect() const;
+    // The viewport of the screen, while the viewport that Rust and the document read is the page area of printed pages.
+    Optional<CSSPixelRect> m_screen_viewport_rect_while_printing;
     Optional<CSSPixelRect> m_viewport_intersection;
 
     Web::EventHandler m_event_handler;

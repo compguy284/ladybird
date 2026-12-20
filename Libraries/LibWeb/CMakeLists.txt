@@ -169,6 +169,7 @@ set(SOURCES
     MixedContent/SettingsObject.cpp
     Page/EventHandler.cpp
     Page/Page.cpp
+    Page/PrintLayout.cpp
     Page/PageCursor.cpp
     Page/PointersExports.cpp
     Page/RenderingStats.cpp

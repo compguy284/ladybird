@@ -1542,6 +1542,7 @@ pub enum UpdateLayoutReason {
     MouseEventOffset,
     NavigableSelectedText,
     NavigableViewportScroll,
+    PrintLayout,
     ProcessScreenshot,
     RangeGetClientRects,
     RasterizeElement,
@@ -1622,6 +1623,7 @@ impl UpdateLayoutReason {
                 | Self::HTMLImageElementY
                 | Self::HTMLInputElementHeight
                 | Self::HTMLInputElementWidth
+                | Self::PrintLayout
                 | Self::SVGGraphicsElementGetBBox
                 | Self::SVGTextContentElementTextQuery
                 | Self::ViewportSize

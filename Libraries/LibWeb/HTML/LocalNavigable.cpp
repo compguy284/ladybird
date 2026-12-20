@@ -1874,7 +1874,7 @@ void LocalNavigable::set_viewport_size_for_next_frame(CSSPixelSize size)
 
     // Tasks between frames can read the geometry of the previous frame, even when the
     // resize arrived after layout finished. Only the next rendering update needs the new size.
-    if (size == viewport_size()) {
+    if (size == screen_viewport_rect().size()) {
         m_held_viewport_size.clear();
         return;
     }
@@ -1888,21 +1888,60 @@ void LocalNavigable::take_held_viewport_size()
         set_viewport_size(*size);
 }
 
+CSSPixelRect LocalNavigable::screen_viewport_rect() const
+{
+    return m_screen_viewport_rect_while_printing.value_or(m_local_core.viewport_rect);
+}
+
+Optional<CSSPixelSize> LocalNavigable::page_area_size_for_printing() const
+{
+    if (!m_screen_viewport_rect_while_printing.has_value())
+        return {};
+    return viewport_size();
+}
+
+void LocalNavigable::set_page_area_size_for_printing(Optional<CSSPixelSize> size)
+{
+    if (page_area_size_for_printing() == size)
+        return;
+
+    auto previous_viewport_size = viewport_size();
+    if (size.has_value()) {
+        m_screen_viewport_rect_while_printing = screen_viewport_rect();
+        m_local_core.viewport_rect = { {}, *size };
+    } else {
+        m_local_core.viewport_rect = m_screen_viewport_rect_while_printing.release_value();
+    }
+
+    auto document = active_document();
+    if (!document)
+        return;
+    CSS::StyleEngineFFI::rust_css_viewport_size_was_set(document.ptr(), &previous_viewport_size);
+    // NB: The document is laid out for paged media or for continuous media from here on, even in a viewport of the same
+    //     size.
+    document->set_needs_layout_update(DOM::RustFFI::LayoutUpdateReason::NavigableSetViewportSize);
+    CSS::StyleEngineFFI::rust_css_request_document_repaint(document.ptr(), CSS::StyleEngineFFI::DisplayListInvalidation::PaintCommandsAndHitTestList);
+}
+
 void LocalNavigable::set_viewport_size(CSSPixelSize size, CSS::StyleEngineFFI::DisplayListInvalidation invalidate_display_list)
 {
     // NB: A size set now is newer than any held one.
     m_held_viewport_size.clear();
 
-    if (viewport_size() == size && invalidate_display_list == CSS::StyleEngineFFI::DisplayListInvalidation::No)
+    if (screen_viewport_rect().size() == size && invalidate_display_list == CSS::StyleEngineFFI::DisplayListInvalidation::No)
         return;
 
     if (auto document = active_document())
         main_thread_event_loop().observe_intersections_in_layout_in_flight_of(*document);
 
     auto previous_viewport_size = viewport_size();
-    m_local_core.viewport_rect.set_size(size);
-    if (previous_viewport_size != size)
+    if (screen_viewport_rect().size() != size)
         forget_darkness_of_active_document();
+    // NB: A document that is laid out for printing stays in the page area of its pages until it is printed.
+    if (m_screen_viewport_rect_while_printing.has_value())
+        m_screen_viewport_rect_while_printing->set_size(size);
+    else
+        m_local_core.viewport_rect.set_size(size);
 
     if (has_compositor_context()) {
         compositor_context().viewport_size_updated(
@@ -2550,8 +2589,8 @@ Gfx::IntSize LocalNavigable::viewport_size_in_device_pixels() const
 {
     auto scale = device_pixels_per_css_pixel();
     return {
-        static_cast<int>(round(viewport_size().width().to_double() * scale)),
-        static_cast<int>(round(viewport_size().height().to_double() * scale)),
+        static_cast<int>(round(screen_viewport_rect().width().to_double() * scale)),
+        static_cast<int>(round(screen_viewport_rect().height().to_double() * scale)),
     };
 }
 
@@ -2746,6 +2785,7 @@ Layout::RustFFI::FfiLayoutUpdateHostFacts Layout::RustFFI::web_dom_document_layo
         .force_dark_enabled = document_is_active && navigable->force_dark_enabled(),
         .viewport_inline_size_raw = viewport_rect.width().raw_value(),
         .viewport_block_size_raw = viewport_rect.height().raw_value(),
+        .page_block_size_raw = document_is_active && navigable->page_area_size_for_printing().has_value() ? navigable->page_area_size_for_printing()->height().raw_value() : 0,
         // NB: The popup of an extension is as big as its content, which its layout measures.
         .measures_content_inline_size = document_is_active && navigable->is_top_level_traversable() && document.page().is_extension_popup(),
     };
