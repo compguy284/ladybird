@@ -1,0 +1,32 @@
+First page: margins, red box, green box, margin below it:
+  400x448
+  10,10: #ffffffff
+  100,100: #ff0000ff
+  100,330: #008000ff
+  100,420: #ffffffff
+Second page: green box, blue box, margins beside and below it:
+  400x448
+  100,100: #008000ff
+  100,250: #0000ffff
+  20,250: #ffffffff
+  380,250: #ffffffff
+  100,420: #ffffffff
+Second page at two pixels per CSS pixel:
+  800x896
+  100,100: #008000ff
+  100,250: #0000ffff
+  100,420: #ffffffff
+@page margins move the page area:
+  400x448
+  10,10: #ffffffff
+  30,30: #ff0000ff
+  395,30: #ffffffff
+  30,395: #008000ff
+The root background fills the page area but not the margins:
+  400x448
+  100,100: #ffff00ff
+  100,300: #ffff00ff
+  10,10: #ffffffff
+Printing draws the document as it is styled for print media:
+  400x448
+  100,100: #00ffffff

@@ -29,6 +29,7 @@ use crate::painting::record::vector_images::MAXIMUM_RASTER_DIMENSION;
 use crate::painting::vector_image_records::{VectorImageRecords, display_list_holding_vector_image_records};
 use crate::painting::visual_context::{SpatialData, SpatialNodeTransforms, VisualContextTree, WorldTransforms};
 use crate::render_state::DocumentHost;
+use libcompositing_rust::display_list::printed_page::PrintedPage;
 use libcompositing_rust::display_list::raster_inside_context::{MAXIMUM_SNAPSHOT_LENGTH, RasterInsideContext};
 use libcompositing_rust::font_description::FontDescription;
 use libcompositing_rust::ipc_types::compositor_web_content_server::messages::{
@@ -182,7 +183,7 @@ impl FfiTargetBitmap {
     /// # Safety
     ///
     /// The host must keep the bitmap.
-    unsafe fn share(self) -> Gfx_ShareableBitmap {
+    pub(crate) unsafe fn share(self) -> Gfx_ShareableBitmap {
         // SAFETY: Guaranteed by the caller.
         let pixels = unsafe { AnonymousBuffer::share_lent(self.pixels, 0) };
         Some(SharedBitmap {
@@ -204,6 +205,9 @@ pub(crate) enum RasterTarget {
     /// A snapshot of the size that the compositor keeps under the token, of only what the list draws inside the
     /// context, if one is given.
     Snapshot(u64, IntSize, Option<RasterInsideContext>),
+    /// A bitmap of the host's, which the call waits for the compositor to rasterize a page of a document laid out for
+    /// printing into.
+    PrintedPage(Gfx_ShareableBitmap, PrintedPage),
 }
 
 /// Has the compositor rasterize the display list into `target`, against `tree`, the visual context tree it was recorded
@@ -268,6 +272,17 @@ pub(crate) fn rasterize(
                 display_list,
                 visual_context_tree: tree,
                 scroll_offsets,
+                printed_page: None,
+            })
+            .is_some_and(|response| response.success),
+        RasterTarget::PrintedPage(target_bitmap, printed_page) => connection
+            .request(RasterizeDisplayList {
+                target_bitmap,
+                fonts: described_fonts,
+                display_list,
+                visual_context_tree: tree,
+                scroll_offsets,
+                printed_page: Some(printed_page),
             })
             .is_some_and(|response| response.success),
         RasterTarget::BitmapForCompositor(target_bitmap) => {
@@ -302,7 +317,7 @@ pub(crate) fn rasterize_into_image_frame(
     root_group_color: libgfx_rust::Color,
     resources: &DisplayListResources,
     size: IntSize,
-    target: impl FnOnce(Gfx_ShareableBitmap) -> RasterTarget,
+    target: impl FnOnce(Gfx_ShareableBitmap) -> RasterTarget<'static>,
 ) -> Option<ImageFrameHandle> {
     use libimagedecoderclient_rust::frame::{DecodedImageFrame, FrameMemory, FramePixels};
     use libimagedecoderclient_rust::image::{AlphaType, BitmapFormat, ColorSpace};

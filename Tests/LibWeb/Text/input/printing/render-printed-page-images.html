@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<style>
+    body {
+        margin: 0;
+    }
+    img {
+        display: block;
+    }
+    /* NB: Nothing on the screen shows the image, so only printing has it decoded. */
+    @media screen {
+        img {
+            display: none;
+        }
+    }
+    @media print {
+        #out {
+            display: none;
+        }
+    }
+</style>
+<img src="../../../Assets/120.png" width="120" height="120">
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        await new Promise(resolve => window.addEventListener("load", resolve));
+
+        const geometry = { width: 400, height: 448 };
+        const samplePoints = [60, 60, 200, 200];
+        for (const line of internals.renderPrintedPage(0, geometry, { pixelsPerCssPixel: 1, samplePoints }).trimEnd().split("\n"))
+            println(line);
+        done();
+    });
+</script>

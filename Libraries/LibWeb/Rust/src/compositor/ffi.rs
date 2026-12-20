@@ -10,6 +10,7 @@
 use super::connection::CompositorConnection;
 use crate::paint_stage;
 use crate::painting::drawn_image::{EncodedImage, EncodedImageHandle};
+use crate::painting::printing::PrintedDocument;
 use ak::Span;
 use libcompositing_rust::display_list::commands::{CanvasId, CompositorContextId, ImageFrameResourceId};
 use libcompositing_rust::ipc_types::compositor_web_content_server::messages::*;
@@ -403,4 +404,15 @@ pub unsafe extern "C" fn compositor_connection_decode_still_image(
     // SAFETY: Guaranteed by the caller.
     let image = unsafe { EncodedImageHandle::retain(image.cast::<EncodedImage>()) };
     connection.decode_still_image(&image, reduction_denominator, |is_decoded| receiver.answer(is_decoded));
+}
+
+/// Has the compositor decode the still images that the printed document shows. The receiver hears once each of them is
+/// decoded, or cannot be, which is within the call if there is nothing to decode.
+#[unsafe(no_mangle)]
+pub extern "C" fn compositor_connection_decode_images_of_printed_document(
+    connection: &CompositorConnection,
+    document: &PrintedDocument,
+    receiver: FfiAnswerReceiver,
+) {
+    document.decode_still_images(connection, || receiver.answer(true));
 }

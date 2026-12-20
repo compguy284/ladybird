@@ -1007,6 +1007,51 @@ pub unsafe extern "C" fn render_state_snapshot_element(
     if is_rasterized { token } else { 0 }
 }
 
+/// Records the whole of `host`'s document with `inputs` and the viewport `viewport`, as it is laid out for printing,
+/// for its pages to be rasterized from. The recording is not published. Answers null where the viewport has no box to
+/// record.
+///
+/// # Safety
+///
+/// As for [`render_state_record_display_list`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn render_state_record_printed_document(
+    document: &crate::dom::node::NodeCell,
+    host: EntryHost<'_>,
+    read: &crate::render_state::BegunRead,
+    inputs: crate::painting::host::FfiRecordingInputs,
+) -> *mut crate::painting::printing::PrintedDocument {
+    let (mut main_thread, host) = host.enter_to_run_script();
+    let document = crate::dom::node_ref::NodeRef::from_cell(document, &main_thread);
+    let document_facts = crate::dom::highlight_states::document_recording_facts(&mut main_thread, document, host, read);
+    // NB: The recording is the printed document's alone, so it starts afresh and leaves the recorder of the screen be.
+    let mut recorder = crate::painting::record::recorder_state::RecorderState::default();
+    let viewport = document_facts.viewport;
+    let frame_inputs = frame_inputs(&document_facts, &inputs, &recorder);
+    let inputs = inputs.recording_inputs(document_facts);
+    let Some(frozen) = read_arena(
+        host,
+        read,
+        frame_inputs,
+        crate::painting::recording_slot::freeze_recording_frame,
+    ) else {
+        return core::ptr::null_mut();
+    };
+    let device_pixels_per_css_pixel = frozen.tree_inputs.device_pixels_per_css_pixel;
+    let inputs = inputs.for_frame(&frozen);
+    let frame = frozen.frame;
+    let (pending, recorder) = crate::paint_stage::paint_thread().run(move || {
+        let (pending, _) = crate::painting::recording_slot::record_frame(frame, &mut recorder, viewport, false, inputs);
+        (pending, recorder)
+    });
+    let recording =
+        crate::painting::record::publish::publish_to_host(pending, &recorder, &mut main_thread, document, host, read);
+    Box::into_raw(Box::new(crate::painting::printing::PrintedDocument {
+        recording,
+        device_pixels_per_css_pixel,
+    }))
+}
+
 /// Adds to `capture`, a `ViewTransitionCapture`, one of what the frame that has the compositor context `context_id`
 /// shows, and gives that capture.
 ///

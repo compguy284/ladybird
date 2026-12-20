@@ -5,6 +5,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/Base64.h>
 #include <AK/JsonObject.h>
 #include <AK/JsonParser.h>
 #include <AK/NumericLimits.h>
@@ -21,7 +22,9 @@
 #include <LibFetch/Loader/ContentBlocker.h>
 #include <LibFetch/Loader/LoaderConfig.h>
 #include <LibGC/Heap.h>
+#include <LibGfx/Bitmap.h>
 #include <LibGfx/Cursor.h>
+#include <LibGfx/ImageFormats/PNGWriter.h>
 #include <LibHTTP/Cache/Utilities.h>
 #include <LibMediaCodecs/Limits.h>
 #include <LibThreading/Thread.h>
@@ -67,6 +70,7 @@
 #include <LibWeb/Page/PrintLayout.h>
 #include <LibWeb/Painting/PaintingRustBridge.h>
 #include <LibWeb/PermissionsAPI/Permissions.h>
+#include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/Platform/ImageDecoder.h>
 #include <LibWeb/Streams/ReadableStream.h>
 #include <LibWeb/WebAudio/AudioServerConnection.h>
@@ -409,6 +413,62 @@ static Utf16String print_layout(HTML::Window& window, CSS::PageGeometry const& u
             auto last_page = page_area_block_size > 0 ? (max(rect.top(), rect.bottom() - 1) / page_area_block_size).to_int() : 0;
             builder.appendff("{}: {} (pages {}-{})\n", selector, rect, first_page, last_page);
         }
+    }
+    return builder.to_string();
+}
+
+static void wait_until_images_are_decoded(PrintedDocument const& printed_document)
+{
+    struct Wait : public RefCounted<Wait> {
+        GC_HOLDS_NO_CELL_EDGES;
+
+        bool is_over { false };
+    };
+    auto wait = adopt_ref(*new Wait);
+    printed_document.decode_images([wait] { wait->is_over = true; });
+    if (wait->is_over)
+        return;
+    Platform::EventLoopPlugin::the().spin_until(GC::create_function(GC::Heap::the(), GC::captures(wait), [](auto& wait) {
+        return wait->is_over;
+    }));
+}
+
+// Returns nothing if there is no page at the index.
+static Optional<Utf16String> render_printed_page(HTML::Window& window, u32 page_index, CSS::PageGeometry const& user_agent_geometry, double pixels_per_css_pixel, ReadonlySpan<double> sample_points, bool png)
+{
+    RefPtr<PrintedDocument> printed_document;
+    {
+        PrintLayout print_layout { window.page(), user_agent_geometry };
+        printed_document = print_layout.record();
+    }
+    if (!printed_document)
+        return "Nothing recorded"_utf16;
+    if (page_index >= printed_document->pages().size())
+        return {};
+    wait_until_images_are_decoded(*printed_document);
+    auto bitmap = printed_document->render_page(page_index, pixels_per_css_pixel);
+    if (!bitmap)
+        return "Nothing drawn"_utf16;
+
+    Utf16StringBuilder builder;
+    builder.appendff("{}x{}\n", bitmap->width(), bitmap->height());
+    for (size_t index = 0; index + 1 < sample_points.size(); index += 2) {
+        auto x = sample_points[index];
+        auto y = sample_points[index + 1];
+        auto pixel_x = static_cast<int>(x * pixels_per_css_pixel);
+        auto pixel_y = static_cast<int>(y * pixels_per_css_pixel);
+        if (pixel_x < 0 || pixel_y < 0 || pixel_x >= bitmap->width() || pixel_y >= bitmap->height()) {
+            builder.appendff("{},{}: outside\n", x, y);
+            continue;
+        }
+        auto color = bitmap->get_pixel(pixel_x, pixel_y);
+        builder.appendff("{},{}: #{:02x}{:02x}{:02x}{:02x}\n", x, y, color.red(), color.green(), color.blue(), color.alpha());
+    }
+    if (png) {
+        auto encoded = Gfx::PNGWriter::encode(*bitmap);
+        if (encoded.is_error())
+            return "Could not encode the raster as PNG"_utf16;
+        builder.appendff("data:image/png;base64,{}\n", MUST(encode_base64(encoded.value().bytes())));
     }
     return builder.to_string();
 }
@@ -1307,6 +1367,16 @@ FlatPtr web_internals_print_layout(HTML::Window& window, double width, double he
         selector_strings.unchecked_append(Utf16String::from_raw(selectors[index]));
     auto user_agent_geometry = page_geometry_from(width, height, margin_top, margin_right, margin_bottom, margin_left);
     return print_layout(window, user_agent_geometry, selector_strings, { const_cast<DOM::Element**>(elements), selector_count }).into_raw();
+}
+
+bool web_internals_render_printed_page(HTML::Window& window, u32 page_index, double width, double height, double margin_top, double margin_right, double margin_bottom, double margin_left, double pixels_per_css_pixel, double const* sample_points, size_t sample_point_count, bool png, FlatPtr& report)
+{
+    auto user_agent_geometry = page_geometry_from(width, height, margin_top, margin_right, margin_bottom, margin_left);
+    auto result = render_printed_page(window, page_index, user_agent_geometry, pixels_per_css_pixel, { sample_points, sample_point_count }, png);
+    if (!result.has_value())
+        return false;
+    report = result.release_value().into_raw();
+    return true;
 }
 
 void web_internals_set_page_focus(HTML::Window& window, bool has_focus)

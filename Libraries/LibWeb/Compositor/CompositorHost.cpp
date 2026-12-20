@@ -268,6 +268,20 @@ bool CompositorHost::rasterize_last_recording(Layout::RustFFI::DocumentHost cons
     return connection && Layout::RustFFI::render_state_rasterize_last_recording(connection, &document_host, &read, ffi_target_bitmap(target));
 }
 
+void CompositorHost::decode_images_of_printed_document(Layout::RustFFI::PrintedDocument const& document, Function<void()> on_done) const
+{
+    if (auto* connection = compositor_connection())
+        RustFFI::compositor_connection_decode_images_of_printed_document(connection, &document, answer_receiver([on_done = move(on_done)](bool) { on_done(); }));
+    else
+        on_done();
+}
+
+bool CompositorHost::rasterize_printed_page(Layout::RustFFI::PrintedDocument const& document, Layout::RustFFI::FfiPrintedPageRaster const& page, NonnullRefPtr<Gfx::Bitmap> target) const
+{
+    auto* connection = compositor_connection();
+    return connection && Layout::RustFFI::render_state_rasterize_printed_page(connection, &document, &page, ffi_target_bitmap(target));
+}
+
 Optional<Snapshot> CompositorHost::snapshot_image(Layout::RustFFI::FfiImageRasterization const& image, Gfx::IntSize size) const
 {
     auto* connection = compositor_connection();

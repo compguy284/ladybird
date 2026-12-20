@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<style>
+    body {
+        margin: 0;
+    }
+    div {
+        height: 250px;
+    }
+    @media print {
+        /* NB: The output of the test is not part of what it prints. */
+        #out {
+            display: none;
+        }
+    }
+</style>
+<style id="sheet"></style>
+<div style="background: rgb(255, 0, 0)"></div>
+<div style="background: rgb(0, 128, 0)"></div>
+<div style="background: rgb(0, 0, 255)"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        // Pages of 400x448 with 48px margins have page areas of 304x352. The red box fills the first 250px of the first
+        // page area and the green one its last 102px, and goes on for 148px on the second page, under which the blue box
+        // fills the rest of it and goes on to a third page.
+        const geometry = { width: 400, height: 448, marginTop: 48, marginRight: 48, marginBottom: 48, marginLeft: 48 };
+        const sheet = document.getElementById("sheet");
+
+        const check = (label, pageIndex, samplePoints, { css = "", pixelsPerCssPixel = 1 } = {}) => {
+            sheet.textContent = css;
+            println(`${label}:`);
+            for (const line of internals.renderPrintedPage(pageIndex, geometry, { pixelsPerCssPixel, samplePoints }).trimEnd().split("\n"))
+                println(`  ${line}`);
+        };
+
+        check("First page: margins, red box, green box, margin below it", 0, [10, 10, 100, 100, 100, 330, 100, 420]);
+        check("Second page: green box, blue box, margins beside and below it", 1, [100, 100, 100, 250, 20, 250, 380, 250, 100, 420]);
+        check("Second page at two pixels per CSS pixel", 1, [100, 100, 100, 250, 100, 420], { pixelsPerCssPixel: 2 });
+        check("@page margins move the page area", 0, [10, 10, 30, 30, 395, 30, 30, 395], { css: "@page { margin: 20px }" });
+        check("The root background fills the page area but not the margins", 2, [100, 100, 100, 300, 10, 10], { css: "html { background: rgb(255, 255, 0) }" });
+        check("Printing draws the document as it is styled for print media", 0, [100, 100], { css: "@media print { div { background: rgb(0, 255, 255) !important } }" });
+    });
+</script>

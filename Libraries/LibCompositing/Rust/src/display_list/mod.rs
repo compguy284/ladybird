@@ -21,6 +21,7 @@ pub mod live_content_in_area;
 pub mod nested_records;
 pub mod placement;
 pub mod plane_spaces;
+pub mod printed_page;
 pub mod raster_caches;
 pub mod raster_inside_context;
 pub mod reach;
