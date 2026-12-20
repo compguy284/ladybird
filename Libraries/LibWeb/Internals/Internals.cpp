@@ -1379,6 +1379,17 @@ bool web_internals_render_printed_page(HTML::Window& window, u32 page_index, dou
     return true;
 }
 
+void web_internals_begin_print_session(HTML::Window& window)
+{
+    window.page().begin_print_session();
+}
+
+void web_internals_take_print_session_events(HTML::Window& window, void* events, void (*append)(void*, FlatPtr))
+{
+    for (auto const& event : window.page().take_print_session_events_for_testing())
+        append(events, Utf16String::from_utf8(event).into_raw());
+}
+
 void web_internals_set_page_focus(HTML::Window& window, bool has_focus)
 {
     window.page().client().set_has_focus(has_focus);

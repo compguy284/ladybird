@@ -203,6 +203,8 @@ script_calls! {
     fn web_dom_document_cancel_other_fetches(document: RawNodeRef) -> bool;
     /// `check_id` is an HTML::CrossProcessId.
     fn web_html_confirm_unload(document: RawNodeRef, check_id: &CrossProcessId) -> bool;
+    /// Offers the user to print the document, and pauses until they accept or decline it.
+    fn web_html_offer_to_print(document: RawNodeRef);
     pub(crate) fn web_html_run_function(function: NonNull<c_void>);
 }
 
@@ -257,15 +259,28 @@ pub(crate) fn run_the_printing_steps(main_thread: &mut MayRunScript<'_>, documen
     //    any child navigable in it.
     fire_a_print_event(main_thread, document, ak::fly_string_raw!("beforeprint"));
 
-    // FIXME: 4. The user agent should offer the user the opportunity to obtain a physical form (or the representation
-    //           of a physical form) of document. The user agent may wait for the user to either accept or decline
-    //           before returning; if so, the user agent must pause while the method is waiting. Even if the user agent
-    //           doesn't wait at this point, the user agent must use the state of the relevant documents as they are at
-    //           this point in the algorithm if and when it eventually creates the alternate form.
+    // 4. The user agent should offer the user the opportunity to obtain a physical form (or the representation of a
+    //    physical form) of document. The user agent may wait for the user to either accept or decline before returning;
+    //    if so, the user agent must pause while the method is waiting. Even if the user agent doesn't wait at this
+    //    point, the user agent must use the state of the relevant documents as they are at this point in the algorithm
+    //    if and when it eventually creates the alternate form.
+    // FIXME: Offer to print documents of nested navigables, and documents of pages without a top-level traversable in
+    //        this process, by themselves.
+    if node_navigable(document).is_some_and(|navigable| navigable.is_top_level_traversable()) {
+        // SAFETY: The document is live.
+        unsafe { web_html_offer_to_print(main_thread, document) };
+    }
 
     // 5. The user agent must fire an event named afterprint at the relevant global object of document, as well as any
     //    child navigables in it.
     fire_a_print_event(main_thread, document, ak::fly_string_raw!("afterprint"));
+}
+
+/// Runs the printing steps for `document`, as the user asked the user agent to print it.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_run_the_printing_steps(document: EntryNode<'_>) {
+    let (mut main_thread, document) = document.enter_to_run_script();
+    run_the_printing_steps(&mut main_thread, document);
 }
 
 fn fire_a_print_event(main_thread: &mut MayRunScript<'_>, document: NodeRef, event_type: usize) {

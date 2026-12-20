@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<style>
+    body {
+        margin: 0;
+    }
+    #content {
+        height: 600px;
+    }
+    iframe {
+        display: none;
+    }
+    @media print {
+        #out {
+            display: none;
+        }
+    }
+</style>
+<div id="content"></div>
+<iframe srcdoc="<!DOCTYPE html>"></iframe>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        // NB: The document prints when asked once it is ready for post-load tasks, which it is after the load event.
+        await new Promise(resolve => window.addEventListener("load", resolve));
+        await new Promise(resolve => setTimeout(resolve, 0));
+
+        const log = [];
+        window.addEventListener("beforeprint", () => log.push("beforeprint"));
+        window.addEventListener("afterprint", () => log.push("afterprint"));
+
+        println("window.print():");
+        setTimeout(() => log.push("timeout"), 0);
+        window.print();
+        log.push("print() returned");
+        await new Promise(resolve => setTimeout(resolve, 0));
+        println(log.join(", "));
+        println(internals.takePrintSessionEvents().join("\n"));
+
+        println("As the user asks to print:");
+        log.length = 0;
+        const printed = new Promise(resolve => window.addEventListener("afterprint", resolve, { once: true }));
+        internals.beginPrintSession();
+        log.push("beginPrintSession() returned");
+        await printed;
+        println(log.join(", "));
+        println(internals.takePrintSessionEvents().join("\n"));
+
+        println("Nested document:");
+        const frame = document.querySelector("iframe").contentWindow;
+        log.length = 0;
+        frame.addEventListener("beforeprint", () => log.push("beforeprint in frame"));
+        frame.addEventListener("afterprint", () => log.push("afterprint in frame"));
+        frame.print();
+        println(log.join(", "));
+        println(`${internals.takePrintSessionEvents().length} print session events`);
+
+        done();
+    });
+</script>

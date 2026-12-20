@@ -274,6 +274,7 @@ private:
     virtual void page_did_change_accessibility_focus(Web::UniqueNodeID) override;
 
     virtual void page_did_request_alert(Web::HTML::CrossProcessId, Utf16String const&, GC::Ref<GC::Function<void()>>) override;
+    virtual bool page_did_request_print() override;
     virtual void page_did_request_before_unload(Web::HTML::CrossProcessId check_id, String const&, GC::Ref<GC::Function<void(bool)>>) override;
     virtual void page_did_request_confirm(Web::HTML::CrossProcessId, Utf16String const&, GC::Ref<GC::Function<void(bool)>>) override;
     virtual void page_did_request_prompt(Web::HTML::CrossProcessId, Utf16String const&, Utf16String const&, GC::Ref<GC::Function<void(Optional<Utf16String>)>>) override;

@@ -1,0 +1,16 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+// NB: The IPC compiler cannot check that this lists every field of PrintSettings. A field left out here does not cross
+//     IPC.
+
+#include <LibWebCommon/Page/PrintSettings.h>
+
+[ExistingCpp]
+struct Web::PrintSettings {
+    double paper_width;
+    double paper_height;
+    double margin_top;
+    double margin_right;
+    double margin_bottom;
+    double margin_left;
+}

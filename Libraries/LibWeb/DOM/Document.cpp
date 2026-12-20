@@ -1867,6 +1867,13 @@ bool web_html_confirm_unload(Node* document, HTML::CrossProcessId const* check_i
     return page.did_request_before_unload(*check_id, source, *HTML::relevant_agent(*document).event_loop);
 }
 
+void web_html_offer_to_print(Node* document)
+{
+    // NB: Pausing reads the current global object, and no script runs here to give one if the user asked to print.
+    HTML::TemporaryExecutionContext context { HTML::relevant_settings_object(*document) };
+    document->document().page().did_request_print();
+}
+
 void web_dom_document_node_navigable_changed(Node* document, HTML::Navigable* previous_navigable, HTML::Navigable* navigable)
 {
     as<Document>(*document).node_navigable_did_change(previous_navigable, navigable);

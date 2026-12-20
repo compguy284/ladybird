@@ -73,6 +73,7 @@
 #include <LibWeb/Loader/ResourceLoader.h>
 #include <LibWeb/Loader/SourceHighlighter.h>
 #include <LibWeb/Page/EventHandler.h>
+#include <LibWeb/Page/PrintSession.h>
 #include <LibWeb/Page/RenderingStats.h>
 #include <LibWeb/Painting/PaintingRustBridge.h>
 #include <LibWeb/PermissionsAPI/Permissions.h>
@@ -2866,6 +2867,59 @@ void ConnectionFromClient::did_open_dialog_in_another_process(Web::PageId page_i
 {
     if (auto page = this->page(page_id); page.has_value())
         page->page().did_open_dialog_in_another_process(dialog, message);
+}
+
+void ConnectionFromClient::begin_print_session(Web::PageId page_id)
+{
+    if (auto page = this->page(page_id); page.has_value())
+        page->page().begin_print_session();
+}
+
+// NB: A message about a print session that already ended is ignored, as the user agent may send it before it learns
+//     that the session ended.
+void ConnectionFromClient::update_print_session(Web::PageId page_id, u64 generation, Web::PrintSettings settings)
+{
+    auto page = this->page(page_id);
+    if (!page.has_value())
+        return;
+    auto* print_session = page->page().print_session();
+    if (!print_session)
+        return;
+
+    auto page_sizes = print_session->update(generation, settings);
+    Vector<Gfx::FloatSize> sizes;
+    sizes.ensure_capacity(page_sizes.size());
+    for (auto const& size : page_sizes)
+        sizes.unchecked_append(size.to_type<float>());
+    async_did_update_print_session(page_id, generation, move(sizes));
+}
+
+void ConnectionFromClient::render_printed_page(Web::PageId page_id, u64 generation, u64 page_index, double pixels_per_css_pixel)
+{
+    auto page = this->page(page_id);
+    if (!page.has_value())
+        return;
+    auto* print_session = page->page().print_session();
+    if (!print_session)
+        return;
+
+    // NB: Bitmaps of over 16 device pixels per CSS pixel are too big to be of use to anyone.
+    if (!isfinite(pixels_per_css_pixel) || pixels_per_css_pixel <= 0 || pixels_per_css_pixel > 16) {
+        async_did_render_printed_page(page_id, generation, page_index, {});
+        return;
+    }
+    print_session->render_page(generation, page_index, pixels_per_css_pixel, [self = NonnullRefPtr { *this }, page_id, generation, page_index](RefPtr<Gfx::Bitmap> page_bitmap) {
+        Optional<Gfx::ShareableBitmap> bitmap;
+        if (page_bitmap)
+            bitmap = page_bitmap->to_shareable_bitmap();
+        self->async_did_render_printed_page(page_id, generation, page_index, move(bitmap));
+    });
+}
+
+void ConnectionFromClient::end_print_session(Web::PageId page_id)
+{
+    if (auto page = this->page(page_id); page.has_value())
+        page->page().end_print_session();
 }
 
 void ConnectionFromClient::copy_context_menu_image(Web::PageId page_id)
