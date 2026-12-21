@@ -282,6 +282,22 @@ bool CompositorHost::rasterize_printed_page(Layout::RustFFI::PrintedDocument con
     return connection && Layout::RustFFI::render_state_rasterize_printed_page(connection, &document, &page, ffi_target_bitmap(target));
 }
 
+Optional<ByteBuffer> CompositorHost::print_to_pdf(Layout::RustFFI::PrintedDocument const& document, ReadonlySpan<Layout::RustFFI::FfiPrintedPdfPage> pages) const
+{
+    auto* connection = compositor_connection();
+    if (!connection)
+        return {};
+    Optional<ByteBuffer> pdf;
+    auto receive = [](void* receiver, u8 const* bytes, size_t size) {
+        auto& pdf = *static_cast<Optional<ByteBuffer>*>(receiver);
+        if (auto buffer = ByteBuffer::copy(bytes, size); !buffer.is_error())
+            pdf = buffer.release_value();
+    };
+    if (!Layout::RustFFI::render_state_print_document_to_pdf(connection, &document, pages.data(), pages.size(), &pdf, receive))
+        return {};
+    return pdf;
+}
+
 Optional<Snapshot> CompositorHost::snapshot_image(Layout::RustFFI::FfiImageRasterization const& image, Gfx::IntSize size) const
 {
     auto* connection = compositor_connection();

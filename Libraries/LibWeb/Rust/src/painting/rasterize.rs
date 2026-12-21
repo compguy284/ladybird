@@ -29,13 +29,15 @@ use crate::painting::record::vector_images::MAXIMUM_RASTER_DIMENSION;
 use crate::painting::vector_image_records::{VectorImageRecords, display_list_holding_vector_image_records};
 use crate::painting::visual_context::{SpatialData, SpatialNodeTransforms, VisualContextTree, WorldTransforms};
 use crate::render_state::DocumentHost;
-use libcompositing_rust::display_list::printed_page::PrintedPage;
+use libcompositing_rust::display_list::printed_page::{PrintedPage, PrintedPdfPage};
 use libcompositing_rust::display_list::raster_inside_context::{MAXIMUM_SNAPSHOT_LENGTH, RasterInsideContext};
 use libcompositing_rust::font_description::FontDescription;
 use libcompositing_rust::ipc_types::compositor_web_content_server::messages::{
-    CreateSnapshot, RasterizeDisplayList, RasterizeDisplayListWithoutReply,
+    CreateSnapshot, RasterizeDisplayList, RasterizeDisplayListWithoutReply, RasterizePrintedPagesToPdf,
 };
-use libcompositing_rust::ipc_types::{Compositing_DisplayListProperties, Gfx_ShareableBitmap, SharedBitmap};
+use libcompositing_rust::ipc_types::{
+    Compositing_DisplayListProperties, Core_AnonymousBuffer, Gfx_ShareableBitmap, SharedBitmap,
+};
 use libcore_rust::anonymous_buffer::{AnonymousBuffer, RawSharedMemoryHandle};
 use libgfx_rust::font::FontHandle;
 use libgfx_rust::image_frame::ImageFrameHandle;
@@ -196,7 +198,7 @@ impl FfiTargetBitmap {
 }
 
 /// What the compositor rasterizes a display list into.
-pub(crate) enum RasterTarget {
+pub(crate) enum RasterTarget<'a> {
     /// A bitmap of the host's, which the call waits for the compositor to rasterize into.
     Bitmap(Gfx_ShareableBitmap),
     /// A bitmap of the host's, which holds the raster for what is sent to the compositor after it. The host does not
@@ -208,6 +210,8 @@ pub(crate) enum RasterTarget {
     /// A bitmap of the host's, which the call waits for the compositor to rasterize a page of a document laid out for
     /// printing into.
     PrintedPage(Gfx_ShareableBitmap, PrintedPage),
+    /// A PDF document of the pages, which the call waits for the compositor to draw, and which is put in the slot.
+    Pdf(Vec<PrintedPdfPage>, &'a mut Option<Core_AnonymousBuffer>),
 }
 
 /// Has the compositor rasterize the display list into `target`, against `tree`, the visual context tree it was recorded
@@ -294,6 +298,16 @@ pub(crate) fn rasterize(
                 scroll_offsets,
             })
         }
+        RasterTarget::Pdf(pages, document) => connection
+            .request(RasterizePrintedPagesToPdf {
+                fonts: described_fonts,
+                display_list,
+                visual_context_tree: tree,
+                pages,
+            })
+            .and_then(|response| response.pdf)
+            .map(|pdf| *document = Some(pdf))
+            .is_some(),
         RasterTarget::Snapshot(token, size, inside_context) => connection.post_or_lose_compositor(CreateSnapshot {
             token,
             size,

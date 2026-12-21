@@ -480,6 +480,18 @@ unsafe extern "C" {
         png: bool,
         report: &mut usize,
     ) -> bool;
+    fn web_internals_print_to_pdf(
+        window: *mut c_void,
+        width: f64,
+        height: f64,
+        margin_top: f64,
+        margin_right: f64,
+        margin_bottom: f64,
+        margin_left: f64,
+        page_indices: *const u32,
+        page_index_count: usize,
+        pdf: &mut usize,
+    ) -> bool;
     fn web_internals_begin_print_session(window: *mut c_void);
     fn web_internals_take_print_session_events(
         window: *mut c_void,
@@ -4415,6 +4427,35 @@ impl Internals {
         }
         // SAFETY: The call answered an owned string.
         Ok(unsafe { Utf16String::from_raw_owned(report) })
+    }
+
+    pub(crate) fn print_to_pdf(
+        &self,
+        _: &BrandedCallContext<'_>,
+        user_agent_geometry: PageGeometryInit,
+        page_indices: Vec<u32>,
+    ) -> WebIdlResult<Utf16String> {
+        let mut pdf = 0;
+        // SAFETY: The window is live, and the page indices are lent for the call.
+        let has_pages = unsafe {
+            web_internals_print_to_pdf(
+                self.window.as_ptr(),
+                user_agent_geometry.width,
+                user_agent_geometry.height,
+                user_agent_geometry.margin_top,
+                user_agent_geometry.margin_right,
+                user_agent_geometry.margin_bottom,
+                user_agent_geometry.margin_left,
+                page_indices.as_ptr(),
+                page_indices.len(),
+                &mut pdf,
+            )
+        };
+        if !has_pages {
+            return Err(Exception::dom("IndexSizeError", "No page at the index"));
+        }
+        // SAFETY: The call answered an owned string.
+        Ok(unsafe { Utf16String::from_raw_owned(pdf) })
     }
 
     pub(crate) fn begin_print_session(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {

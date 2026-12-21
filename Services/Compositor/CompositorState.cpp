@@ -33,8 +33,11 @@
 #include <LibIPC/RawAttachment.h>
 #include <LibIPC/TransportHandleFFI.h>
 #include <core/SkCanvas.h>
+#include <core/SkDocument.h>
 #include <core/SkImage.h>
+#include <core/SkStream.h>
 #include <core/SkSurface.h>
+#include <docs/SkPDFDocument.h>
 
 #ifdef USE_DIRECTX
 #    include <LibGfx/Direct3DContext.h>
@@ -221,6 +224,74 @@ public:
     DisplayListPainterResources painter_resources;
     SkiaPainter painter;
 };
+
+// A PDF document that no context shows, which is painted page by page.
+struct PdfRasterization {
+    AK_MAKE_NONCOPYABLE(PdfRasterization);
+    AK_MAKE_NONMOVABLE(PdfRasterization);
+
+public:
+    AK_ALLOC_WITH_KMALLOC;
+
+    // NB: The pages are painted on the CPU, as the PDF backend of Skia records them.
+    explicit PdfRasterization(DrawnResources const& resources)
+        : painter_resources(nullptr, resources, raster_cache)
+    {
+    }
+
+    SkDynamicMemoryWStream stream;
+    sk_sp<SkDocument> document;
+    DisplayListRasterCache raster_cache;
+    DisplayListPainterResources painter_resources;
+    OwnPtr<SkiaPainter> painter;
+};
+
+static bool begin_pdf_document(DrawnResources const& resources, RustFFI::FfiCppObject& object)
+{
+    auto rasterization = make<PdfRasterization>(resources);
+    SkPDF::Metadata metadata;
+    metadata.fCreator = "Ladybird";
+    metadata.fProducer = "Ladybird";
+    // NB: Images are embedded without loss, deflated, so the document needs no JPEG codec, which Skia need not have.
+    metadata.allowNoJpegs = true;
+    rasterization->document = SkPDF::MakeDocument(&rasterization->stream, metadata);
+    if (!rasterization->document)
+        return false;
+    object.object = rasterization.leak_ptr();
+    object.destroy = [](void* object) { delete static_cast<PdfRasterization*>(object); };
+    return true;
+}
+
+static bool begin_pdf_page(PdfRasterization& rasterization, Gfx::FloatSize paper_size, Compositing::RustFFI::FfiRasterPainter& painter)
+{
+    VERIFY(!rasterization.painter);
+    auto* canvas = rasterization.document->beginPage(paper_size.width(), paper_size.height());
+    if (!canvas)
+        return false;
+    auto page_rect = Gfx::FloatRect { {}, paper_size }.to_type<int>();
+    Compositing::RustFFI::CanvasAtStart whole_page { .matrix = Gfx::FloatMatrix4x4::identity(), .clip_bounds = page_rect, .shown_rect = page_rect, .allows_lcd_text = false };
+    rasterization.painter = make<SkiaPainter>(*canvas, whole_page, rasterization.painter_resources, PainterOptions {});
+    painter = rasterization.painter->raster_painter();
+    return true;
+}
+
+static void end_pdf_page(PdfRasterization& rasterization)
+{
+    if (!rasterization.painter)
+        return;
+    rasterization.painter = nullptr;
+    rasterization.document->endPage();
+}
+
+static bool finish_pdf_document(PdfRasterization& rasterization, Function<void(ReadonlyBytes)> const& receive)
+{
+    if (rasterization.painter)
+        return false;
+    rasterization.document->close();
+    auto data = rasterization.stream.detachAsData();
+    receive({ data->bytes(), data->size() });
+    return true;
+}
 
 bool CompositorState::window_server_gpu_device([[maybe_unused]] RustFFI::FfiWindowServerGpuDevice& device)
 {
@@ -602,6 +673,10 @@ RustFFI::FfiRasterHost CompositorState::raster_host(CompositorState& state)
             *painter = rasterization->painter.raster_painter();
             painting->object = rasterization.leak_ptr();
             painting->destroy = [](void* object) { delete static_cast<Rasterization*>(object); }; },
+        .begin_pdf_document = [](DrawnResources const* resources, RustFFI::FfiCppObject* object) { return begin_pdf_document(*resources, *object); },
+        .begin_pdf_page = [](void* object, float paper_width, float paper_height, Compositing::RustFFI::FfiRasterPainter* painter) { return begin_pdf_page(*static_cast<PdfRasterization*>(object), { paper_width, paper_height }, *painter); },
+        .end_pdf_page = [](void* object) { end_pdf_page(*static_cast<PdfRasterization*>(object)); },
+        .finish_pdf_document = [](void* object, void* receiver, void (*receive)(void*, u8 const*, size_t)) { return finish_pdf_document(*static_cast<PdfRasterization*>(object), [&](ReadonlyBytes bytes) { receive(receiver, bytes.data(), bytes.size()); }); },
         .create_canvas_2d_surface = [](void* host, Gfx::IntSize size, bool alpha, bool in_memory, Web::Bindings::PredefinedColorSpace color_space) -> Gfx::PaintingSurface const* {
             auto surface = Gfx::PaintingSurface::try_create_with_size(size, alpha ? Gfx::BitmapFormat::BGRA8888 : Gfx::BitmapFormat::BGRx8888, Gfx::AlphaType::Premultiplied, in_memory ? nullptr : state_of(host).m_skia_backend_context, Compositing::gfx_color_space_for(color_space));
             // NB: Memory for a canvas of a valid size can still run out.

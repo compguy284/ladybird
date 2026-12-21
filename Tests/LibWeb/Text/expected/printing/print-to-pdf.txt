@@ -1,0 +1,19 @@
+All pages, on Letter paper:
+header: %PDF-1.4
+pages: 3
+media boxes: 0 0 612 792, 0 0 612 792, 0 0 612 792
+embedded fonts: true
+images: 1
+The third and first pages, on smaller paper:
+header: %PDF-1.4
+pages: 2
+media boxes: 0 0 450 360, 0 0 450 360
+embedded fonts: true
+images: 0
+The second page alone:
+header: %PDF-1.4
+pages: 1
+media boxes: 0 0 450 360
+embedded fonts: true
+images: 1
+A page that is not there: IndexSizeError

@@ -35,6 +35,7 @@
 #include <gpu/ganesh/GrDirectContext.h>
 #include <gpu/ganesh/SkImageGanesh.h>
 #include <gpu/ganesh/SkSurfaceGanesh.h>
+#include <pathops/SkPathOps.h>
 
 #include <Compositor/DisplayListRasterCache.h>
 #include <Compositor/FontSkia.h>
@@ -116,24 +117,40 @@ SkiaPainter::SkiaPainter(Gfx::PaintingSurface& surface, RustFFI::CanvasAtStart c
     : m_resources(resources)
     , m_options(options)
     , m_surface(surface)
+    , m_canvas(surface.canvas())
     , m_color_space_of_colors(options.colors_are_in_surface_color_space ? surface.sk_surface().imageInfo().colorSpace() : nullptr)
     , m_canvas_at_start(canvas_at_start)
 {
-    auto& canvas = surface.canvas();
-    m_save_count_of_canvas_before_painting = canvas.save();
-    start_canvas(canvas, canvas_at_start);
+    m_save_count_of_canvas_before_painting = m_canvas.save();
+    start_canvas(m_canvas, canvas_at_start);
+}
+
+SkiaPainter::SkiaPainter(SkCanvas& canvas, RustFFI::CanvasAtStart const& canvas_at_start, PainterResources const& resources, PainterOptions options)
+    : m_resources(resources)
+    , m_options(options)
+    , m_canvas(canvas)
+    , m_canvas_at_start(canvas_at_start)
+{
+    VERIFY(!options.colors_are_in_surface_color_space);
+    m_save_count_of_canvas_before_painting = m_canvas.save();
+    start_canvas(m_canvas, canvas_at_start);
 }
 
 SkiaPainter::~SkiaPainter()
 {
-    surface().canvas().restoreToCount(m_save_count_of_canvas_before_painting);
+    m_canvas.restoreToCount(m_save_count_of_canvas_before_painting);
+}
+
+Gfx::PixelRange SkiaPainter::pixel_range() const
+{
+    return m_surface ? m_surface->pixel_range() : Gfx::PixelRange::Standard;
 }
 
 SkCanvas& SkiaPainter::canvas_for_drawing()
 {
     if (auto const& context = m_resources.skia_backend_context())
         context->submit_if_resource_cache_is_over_budget();
-    return surface().canvas();
+    return m_canvas;
 }
 
 void SkiaPainter::start_canvas(SkCanvas& canvas, RustFFI::CanvasAtStart const& canvas_at_start)
@@ -170,7 +187,7 @@ struct SkiaPainter::PainterCallbacks {
             .pop = [](void* context) { PainterCallbacks::painter(context).pop(); },
             .push_device_space_plane_clip = [](void* context, Gfx::FloatVector3 const* vertices, size_t vertex_count) { PainterCallbacks::painter(context).push_device_space_plane_clip({ vertices, vertex_count }); },
             .push_transform = [](void* context, Gfx::AffineTransform const* transform) { PainterCallbacks::painter(context).push_transform(*transform); },
-            .push = [](void* context) { PainterCallbacks::painter(context).surface().canvas().save(); },
+            .push = [](void* context) { PainterCallbacks::painter(context).canvas().save(); },
             .clip_path_bytes = [](void* context, u8 const* path_bytes, size_t path_bytes_size, Gfx::WindingRule winding_rule, Compositing::ClipMode mode) { PainterCallbacks::painter(context).clip_path_bytes({ path_bytes, path_bytes_size }, winding_rule, mode); },
             .draw_glyph_run = [](void* context, RustFFI::GlyphRunDraw const* draw, RustFFI::FfiPaint const* paint) { PainterCallbacks::painter(context).draw_glyph_run(*draw, *paint); },
             .bounds_of_glyph_run = [](void* context, RustFFI::GlyphRunDraw const* draw, Gfx::FloatRect* bounds) { PainterCallbacks::painter(context).bounds_of_glyph_run(*draw, *bounds); },
@@ -430,7 +447,7 @@ void SkiaPainter::draw_image(FoundImage const& found_image, RustFFI::ImageDraw c
     }
     auto should_force_dark = image_frame.has_value() && source.image_frame.apply_force_dark && image_frame->should_force_dark(source.image_frame.force_dark_as_fill);
     auto gain_map_shader = [&]() -> sk_sp<SkShader> {
-        if (!image_frame.has_value() || !m_resources.raster_cache() || m_options.gain_map_headroom <= 1.f || should_force_dark || surface().pixel_range() != Gfx::PixelRange::Extended)
+        if (!image_frame.has_value() || !m_resources.raster_cache() || m_options.gain_map_headroom <= 1.f || should_force_dark || pixel_range() != Gfx::PixelRange::Extended)
             return nullptr;
         auto const& frame = *image_frame->frame;
         auto const* gain_map = frame.gain_map();
@@ -444,7 +461,7 @@ void SkiaPainter::draw_image(FoundImage const& found_image, RustFFI::ImageDraw c
         auto gain_map_rect = src_rect.scaled(static_cast<float>(gain_map_image->width()) / image->width(), static_cast<float>(gain_map_image->height()) / image->height());
         return SkGainmapShader::Make(image, to_skia_rect(src_rect), sampling, gain_map_image, to_skia_rect(gain_map_rect),
             SkSamplingOptions(SkFilterMode::kLinear), Gfx::to_skia_gain_map_info(gain_map->metadata), dst_rect,
-            m_options.gain_map_headroom, surface().sk_surface().imageInfo().refColorSpace());
+            m_options.gain_map_headroom, m_surface->sk_surface().imageInfo().refColorSpace());
     }();
 
     SkPaint paint;
@@ -891,7 +908,13 @@ void SkiaPainter::bounds_of_glyph_run(RustFFI::GlyphRunDraw const& draw, Gfx::Fl
     bounds = { skia_bounds.x(), skia_bounds.y(), skia_bounds.width(), skia_bounds.height() };
 }
 
-static void draw_shape(SkCanvas& canvas, RustFFI::FfiShape const& shape, SkPaint& paint, RustFFI::FfiPaint const& fill_paint)
+// NB: A canvas that writes a document, such as a PDF document, has no surface of ours.
+enum class CanvasWritesDocument : bool {
+    No,
+    Yes,
+};
+
+static void draw_shape(SkCanvas& canvas, RustFFI::FfiShape const& shape, SkPaint& paint, RustFFI::FfiPaint const& fill_paint, CanvasWritesDocument writes_document)
 {
     auto blur_sigma = fill_paint.blur_sigma;
     auto blurred = [&](SkPoint middle_of_shape) -> SkPaint const& {
@@ -930,7 +953,16 @@ static void draw_shape(SkCanvas& canvas, RustFFI::FfiShape const& shape, SkPaint
         auto inner = to_skia_rrect(shape.inner_rounded_rect);
         auto const& outer_bounds = outer.rect();
         auto const& inner_bounds = inner.rect();
-        if (blur_sigma == 0 && inner_bounds.left() > outer_bounds.left() && inner_bounds.top() > outer_bounds.top() && inner_bounds.right() < outer_bounds.right() && inner_bounds.bottom() < outer_bounds.bottom()) {
+        auto edges_coincide = !(inner_bounds.left() > outer_bounds.left() && inner_bounds.top() > outer_bounds.top() && inner_bounds.right() < outer_bounds.right() && inner_bounds.bottom() < outer_bounds.bottom());
+        // NB: Readers of documents leave thin lines where the outlines of an even-odd fill coincide, and the difference
+        //     has no such outlines.
+        if (writes_document == CanvasWritesDocument::Yes && (blur_sigma > 0 || !outer_bounds.contains(inner_bounds) || edges_coincide)) {
+            auto ring = Op(SkPath::RRect(outer), SkPath::RRect(inner), SkPathOp::kDifference_SkPathOp);
+            VERIFY(ring.has_value());
+            canvas.drawPath(*ring, blurred(outer_bounds.center()));
+            return;
+        }
+        if (blur_sigma == 0 && !edges_coincide) {
             canvas.drawDRRect(outer, inner, paint);
             return;
         }
@@ -986,7 +1018,7 @@ static void draw_shape(SkCanvas& canvas, RustFFI::FfiShape const& shape, SkPaint
 void SkiaPainter::fill(RustFFI::FfiShape const& shape, RustFFI::FfiPaint const& paint)
 {
     if (auto skia_paint = skia_paint_of(paint); skia_paint.has_value())
-        draw_shape(canvas_for_drawing(), shape, *skia_paint, paint);
+        draw_shape(canvas_for_drawing(), shape, *skia_paint, paint, m_surface ? CanvasWritesDocument::No : CanvasWritesDocument::Yes);
 }
 
 void SkiaPainter::stroke(RustFFI::FfiShape const& shape, RustFFI::Stroke const& stroke, RustFFI::FfiPaint const& paint)
@@ -1000,19 +1032,19 @@ void SkiaPainter::stroke(RustFFI::FfiShape const& shape, RustFFI::Stroke const& 
     skia_paint->setStrokeJoin(to_skia_join(stroke.join_style));
     skia_paint->setStrokeMiter(stroke.miter_limit);
     skia_paint->setPathEffect(SkDashPathEffect::Make({ stroke.dash_array.data(), stroke.dash_array.size() }, stroke.dash_offset));
-    draw_shape(canvas_for_drawing(), shape, *skia_paint, paint);
+    draw_shape(canvas_for_drawing(), shape, *skia_paint, paint, m_surface ? CanvasWritesDocument::No : CanvasWritesDocument::Yes);
 }
 
 void SkiaPainter::push_clip(ReplayClip const& clip)
 {
-    auto& canvas = surface().canvas();
+    auto& canvas = m_canvas;
     canvas.save();
     clip_to_rounded_rect(canvas, clip.rect, clip.corner_radii, clip.mode == ClipMode::Difference ? SkClipOp::kDifference : SkClipOp::kIntersect, clip.anti_aliased);
 }
 
 void SkiaPainter::push_clip_path(Gfx::PathData const& path, u64 path_identity, Gfx::WindingRule winding_rule)
 {
-    surface().canvas().save();
+    canvas().save();
     // A path that stays the same keeps one Skia path, so caches that are keyed on it work.
     clip_path(raster_cache().clip_path(path_identity, path), winding_rule, true);
 }
@@ -1021,12 +1053,12 @@ void SkiaPainter::clip_path_bytes(ReadonlyBytes path_bytes, Gfx::WindingRule win
 {
     auto path = Gfx::skia_path_from_serialized_bytes(path_bytes);
     path.setFillType(to_skia_path_fill_type(winding_rule));
-    surface().canvas().clipPath(path, mode == ClipMode::Difference ? SkClipOp::kDifference : SkClipOp::kIntersect, true);
+    canvas().clipPath(path, mode == ClipMode::Difference ? SkClipOp::kDifference : SkClipOp::kIntersect, true);
 }
 
 void SkiaPainter::push_transform(Gfx::AffineTransform const& transform)
 {
-    auto& canvas = surface().canvas();
+    auto& canvas = m_canvas;
     canvas.save();
     canvas.concat(to_skia_matrix(transform));
 }
@@ -1051,7 +1083,7 @@ static RefPtr<SkColorFilter> color_filter_for_single_image(SkImageFilter const& 
 // backdrop region, since that would clip the box's overflowing content along with it.
 void SkiaPainter::push_layer(ReplayLayer const& layer)
 {
-    auto& canvas = surface().canvas();
+    auto& canvas = m_canvas;
     SkPaint paint;
 
     if (layer.opacity < 1.0f)
@@ -1148,7 +1180,7 @@ sk_sp<SkImageFilter> SkiaPainter::backdrop_image_filter(ReplayLayer const& layer
     ReadonlyBytes filter_bytes { layer.backdrop_filter_bytes, layer.backdrop_filter_bytes_size };
     Optional<Gfx::FloatRect> blur_edge;
     if (layer.backdrop_blur_edge.has_value())
-        blur_edge = backdrop_blur_edge_on_surface(surface().canvas(), *layer.backdrop_blur_edge);
+        blur_edge = backdrop_blur_edge_on_surface(canvas(), *layer.backdrop_blur_edge);
     return raster_cache().backdrop_image_filter(layer, blur_edge, limited_to_region, [&] {
         auto image_filter = image_filter_from_bytes(filter_bytes, blur_edge);
         if (layer.backdrop_base_color.alpha() != 0) {
@@ -1195,7 +1227,7 @@ sk_sp<SkImageFilter> SkiaPainter::image_filter_from_bytes(ReadonlyBytes filter_b
 
 void SkiaPainter::pop()
 {
-    auto& canvas = surface().canvas();
+    auto& canvas = m_canvas;
     canvas.restore();
     if (m_single_image_filter && canvas.getSaveCount() == m_save_count_before_image_filter)
         m_single_image_filter.clear();
@@ -1208,7 +1240,7 @@ void SkiaPainter::push_device_space_plane_clip(ReadonlySpan<Gfx::FloatVector3> p
     for (auto const& vertex : polygon_vertices)
         polygon_points.unchecked_append({ vertex.x, vertex.y });
 
-    auto& canvas = surface().canvas();
+    auto& canvas = m_canvas;
     canvas.save();
     canvas.setMatrix(SkM44());
     clip_path(SkPath::Polygon({ polygon_points.data(), polygon_points.size() }, true), Gfx::WindingRule::Nonzero, false);
@@ -1216,13 +1248,13 @@ void SkiaPainter::push_device_space_plane_clip(ReadonlySpan<Gfx::FloatVector3> p
 
 void SkiaPainter::set_matrix(Gfx::FloatMatrix4x4 const& matrix)
 {
-    surface().canvas().setMatrix(to_skia_matrix4x4(matrix));
+    canvas().setMatrix(to_skia_matrix4x4(matrix));
 }
 
 void SkiaPainter::clip_path(SkPath path, Gfx::WindingRule winding_rule, bool anti_aliased)
 {
     path.setFillType(to_skia_path_fill_type(winding_rule));
-    surface().canvas().clipPath(path, anti_aliased);
+    canvas().clipPath(path, anti_aliased);
 }
 
 }

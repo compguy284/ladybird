@@ -96,6 +96,9 @@ endpoint CompositorWebContentServer
     // laid out for printing that it describes.
     rasterize_display_list(Gfx::ShareableBitmap target_bitmap, Vector<Compositing::FontDescription> fonts, Compositing::DisplayList display_list, Compositing::VisualContextTree visual_context_tree, Vector<Gfx::FloatPoint> scroll_offsets, Optional<Compositing::PrintedPage> printed_page) => (bool success)
     rasterize_display_list_without_reply(Gfx::ShareableBitmap target_bitmap, Vector<Compositing::FontDescription> fonts, Compositing::DisplayList display_list, Compositing::VisualContextTree visual_context_tree, Vector<Gfx::FloatPoint> scroll_offsets) =|
+    // Draws the pages, which draw what the display list draws, into a PDF document of them in order. Gives nothing if
+    // the document cannot be made.
+    rasterize_printed_pages_to_pdf(Vector<Compositing::FontDescription> fonts, Compositing::DisplayList display_list, Compositing::VisualContextTree visual_context_tree, Vector<Compositing::PrintedPdfPage> pages) => (Optional<Core::AnonymousBuffer> pdf)
     // The compositor rasterizes the display list into a snapshot of the size as this message arrives, and keeps it until
     // release_snapshot names the token. Given `inside_context`, only what the list draws inside that context is
     // rasterized, without the transforms, effects and clips around it.

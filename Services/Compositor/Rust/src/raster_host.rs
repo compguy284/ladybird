@@ -34,7 +34,7 @@ use libcompositing_rust::ipc_types::{
 use libcompositing_rust::webgl::ImageSource;
 use libcore_rust::anonymous_buffer::{WritableSharedMemoryMapping, into_raw_shared_memory_handle};
 use libgfx_rust::image_frame::ImageFrameHandle;
-use libgfx_rust::{Color, IntPoint, IntRect, IntSize};
+use libgfx_rust::{Color, FloatSize, IntPoint, IntRect, IntSize};
 use libipc_rust::cpp_connection::RawAttachment;
 use libmedia_rust::video_frame::VideoFrame;
 use std::cell::{RefCell, RefMut};
@@ -313,6 +313,19 @@ pub struct FfiRasterHost {
     /// until the painting ends are written.
     pub begin_rasterization:
         unsafe extern "C" fn(*const PaintingSurface, *const DrawnResources, *mut FfiRasterPainter, *mut FfiCppObject),
+    /// Arguments: what the document draws, and where what keeps the document is written. Begins a PDF document, which
+    /// pages are painted into one after another. Answers false if none could be made.
+    pub begin_pdf_document: unsafe extern "C" fn(*const DrawnResources, *mut FfiCppObject) -> bool,
+    /// Arguments: the document, the width and the height of the paper in points, and where the painter is written.
+    /// Begins a page of the document, and writes the painter that paints into it until `end_pdf_page`. Answers false if
+    /// the page cannot be painted into.
+    pub begin_pdf_page: unsafe extern "C" fn(*mut c_void, f32, f32, *mut FfiRasterPainter) -> bool,
+    /// Ends the page of the document that began.
+    pub end_pdf_page: unsafe extern "C" fn(*mut c_void),
+    /// Arguments: the document, and a receiver that is given its bytes. Finishes the document and gives it to the
+    /// receiver. Answers whether there was a document to give.
+    pub finish_pdf_document:
+        unsafe extern "C" fn(*mut c_void, *mut c_void, unsafe extern "C" fn(*mut c_void, *const u8, usize)) -> bool,
 
     /// Arguments: the size of the surface, whether it has alpha, whether it is in memory rather than on the GPU, and
     /// the color space of its pixels. Answers a new surface with one reference that the caller takes over, or null
@@ -467,6 +480,10 @@ impl FfiRasterHost {
             },
             set_drawn_resources: entry_point_never_called(),
             begin_rasterization: entry_point_never_called(),
+            begin_pdf_document: entry_point_never_called(),
+            begin_pdf_page: entry_point_never_called(),
+            end_pdf_page: entry_point_never_called(),
+            finish_pdf_document: entry_point_never_called(),
             create_canvas_2d_surface: entry_point_never_called(),
             set_canvas_2d_resources: entry_point_never_called(),
             begin_canvas_2d_painting: entry_point_never_called(),
@@ -1102,6 +1119,54 @@ impl RasterHost {
         };
         drop(painting);
         self.flush(surface);
+    }
+
+    /// Draws a PDF document of pages on paper of each of the sizes, in points, that `paint_page` paints through a
+    /// painter, given the index of the page, with `resources`. Answers the bytes of the document, if it could be made.
+    pub fn rasterize_to_pdf(
+        &self,
+        resources: &DrawnResources,
+        paper_sizes: &[FloatSize],
+        mut paint_page: impl FnMut(usize, &mut FfiRasterPainter),
+    ) -> Option<Vec<u8>> {
+        let mut document = FfiCppObject::default();
+        // SAFETY: The resources outlive the document, which the host hands over where it answers true.
+        if !unsafe { (self.0.begin_pdf_document)(resources, &raw mut document) } {
+            return None;
+        }
+        // SAFETY: As above.
+        let document = unsafe { CppObject::adopt(document) }?;
+        for (index, paper_size) in paper_sizes.iter().enumerate() {
+            let mut painter = std::mem::MaybeUninit::<FfiRasterPainter>::uninit();
+            // SAFETY: The document is live, and the host writes the painter where it answers true.
+            let began = unsafe {
+                (self.0.begin_pdf_page)(
+                    document.as_ptr(),
+                    paper_size.width,
+                    paper_size.height,
+                    painter.as_mut_ptr(),
+                )
+            };
+            if !began {
+                return None;
+            }
+            // SAFETY: The host wrote the painter.
+            paint_page(index, unsafe { painter.assume_init_mut() });
+            // SAFETY: The document is live.
+            unsafe { (self.0.end_pdf_page)(document.as_ptr()) };
+        }
+
+        unsafe extern "C" fn receive(receiver: *mut c_void, bytes: *const u8, size: usize) {
+            if size == 0 {
+                return;
+            }
+            // SAFETY: The receiver is the vector below, and the host gives bytes that are live for the call.
+            unsafe { (*receiver.cast::<Vec<u8>>()).extend_from_slice(std::slice::from_raw_parts(bytes, size)) };
+        }
+        let mut bytes = Vec::new();
+        // SAFETY: The document is live, and the host calls the receiver only during the call.
+        let finished = unsafe { (self.0.finish_pdf_document)(document.as_ptr(), (&raw mut bytes).cast(), receive) };
+        finished.then_some(bytes)
     }
 
     pub fn create_canvas_2d_surface(

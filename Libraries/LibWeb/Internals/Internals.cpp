@@ -473,6 +473,35 @@ static Optional<Utf16String> render_printed_page(HTML::Window& window, u32 page_
     return builder.to_string();
 }
 
+// Returns nothing if there is no page at one of the indices.
+static Optional<Utf16String> print_to_pdf(HTML::Window& window, CSS::PageGeometry const& user_agent_geometry, ReadonlySpan<u32> page_indices)
+{
+    RefPtr<PrintedDocument> printed_document;
+    {
+        PrintLayout print_layout { window.page(), user_agent_geometry };
+        printed_document = print_layout.record();
+    }
+    if (!printed_document)
+        return "Nothing recorded"_utf16;
+
+    Vector<size_t> indices;
+    if (page_indices.is_empty()) {
+        for (size_t index = 0; index < printed_document->pages().size(); ++index)
+            indices.append(index);
+    } else {
+        for (auto index : page_indices) {
+            if (index >= printed_document->pages().size())
+                return {};
+            indices.append(index);
+        }
+    }
+    wait_until_images_are_decoded(*printed_document);
+    auto pdf = printed_document->print_to_pdf(indices);
+    if (!pdf.has_value())
+        return "Nothing drawn"_utf16;
+    return Utf16String::from_utf8(MUST(encode_base64(*pdf)));
+}
+
 static StringView context_menu_kind_to_string(Page::ContextMenuRequest::Kind kind)
 {
     switch (kind) {
@@ -1376,6 +1405,16 @@ bool web_internals_render_printed_page(HTML::Window& window, u32 page_index, dou
     if (!result.has_value())
         return false;
     report = result.release_value().into_raw();
+    return true;
+}
+
+bool web_internals_print_to_pdf(HTML::Window& window, double width, double height, double margin_top, double margin_right, double margin_bottom, double margin_left, u32 const* page_indices, size_t page_index_count, FlatPtr& pdf)
+{
+    auto user_agent_geometry = page_geometry_from(width, height, margin_top, margin_right, margin_bottom, margin_left);
+    auto result = print_to_pdf(window, user_agent_geometry, { page_indices, page_index_count });
+    if (!result.has_value())
+        return false;
+    pdf = result.release_value().into_raw();
     return true;
 }
 
