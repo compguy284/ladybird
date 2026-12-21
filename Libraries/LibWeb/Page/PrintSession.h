@@ -6,8 +6,10 @@
 
 #pragma once
 
+#include <AK/ByteBuffer.h>
 #include <AK/Function.h>
 #include <AK/Noncopyable.h>
+#include <AK/Optional.h>
 #include <AK/RefPtr.h>
 #include <AK/Vector.h>
 #include <AK/Weakable.h>
@@ -40,6 +42,11 @@ public:
     // pixel given, once the images of the document are decoded. `on_rendered` gets null for settings that newer ones
     // replaced, or a page that is not there, and is not called once the session has ended.
     void render_page(u64 generation, size_t index, double pixels_per_css_pixel, ESCAPING Function<void(RefPtr<Gfx::Bitmap>)> on_rendered);
+
+    // Prints the pages at the indices, in their order, into a PDF document, as the settings of the generation lay the
+    // document out, once its images are decoded. `on_printed` gets nothing for settings that newer ones replaced, or a
+    // page that is not there, and is not called once the session has ended.
+    void print_to_pdf(u64 generation, Vector<size_t> page_indices, ESCAPING Function<void(Optional<ByteBuffer>)> on_printed);
 
 private:
     // Calls `steps` once the images of the document are decoded, unless the session has ended by then.

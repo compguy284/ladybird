@@ -303,6 +303,7 @@ private:
     virtual void begin_print_session(Web::PageId page_id) override;
     virtual void update_print_session(Web::PageId page_id, u64 generation, Web::PrintSettings settings) override;
     virtual void render_printed_page(Web::PageId page_id, u64 generation, u64 page_index, double pixels_per_css_pixel) override;
+    virtual void print_session_to_pdf(Web::PageId page_id, u64 generation, Vector<u64> page_indices) override;
     virtual void end_print_session(Web::PageId page_id) override;
 
     virtual void copy_context_menu_image(Web::PageId page_id) override;

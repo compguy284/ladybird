@@ -196,6 +196,7 @@ public:
     void begin_print_session() { HubConnection::the().async_view_begin_print_session(view_id()); }
     void update_print_session(u64 generation, Web::PrintSettings const& settings) { HubConnection::the().async_view_update_print_session(view_id(), generation, settings); }
     void render_printed_page(u64 generation, size_t page_index, double pixels_per_css_pixel) { HubConnection::the().async_view_render_printed_page(view_id(), generation, page_index, pixels_per_css_pixel); }
+    void print_session_to_pdf(u64 generation, Vector<u64> const& page_indices) { HubConnection::the().async_view_print_session_to_pdf(view_id(), generation, page_indices); }
     void end_print_session() { HubConnection::the().async_view_end_print_session(view_id()); }
     void color_picker_update(u64 picker_id, Optional<Color> picked_color, Web::HTML::ColorPickerUpdateState state) { HubConnection::the().async_view_color_picker_update(view_id(), picker_id, move(picked_color), move(state)); }
     void set_marked_text_from_input_method(Utf16String const& text) { HubConnection::the().async_view_set_marked_text_from_input_method(view_id(), text); }
@@ -427,6 +428,7 @@ public:
     decltype(Hub::View::on_request_print) on_request_print;
     decltype(Hub::View::on_print_session_update) on_print_session_update;
     decltype(Hub::View::on_printed_page_render) on_printed_page_render;
+    decltype(Hub::View::on_print_session_pdf) on_print_session_pdf;
     Function<void(URL::Origin, Utf16String, IPC::Reply<>)> on_request_alert;
     decltype(Hub::View::on_withdraw_dialog) on_withdraw_dialog;
     decltype(Hub::View::on_withdraw_color_picker) on_withdraw_color_picker;
