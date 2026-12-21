@@ -430,6 +430,23 @@ bool CompositorConnection::rasterize_printed_page(Layout::RustFFI::PrintedDocume
     return did_rasterize(Layout::RustFFI::render_state_rasterize_printed_page(to_ffi_with_one_reference(), m_poster->to_ffi_with_one_reference(), token, &document, &page, target.ptr()));
 }
 
+Optional<ByteBuffer> CompositorConnection::print_to_pdf(Layout::RustFFI::PrintedDocument const& document, ReadonlySpan<Layout::RustFFI::FfiPrintedPdfPage> pages)
+{
+    if (!can_send_message_to_compositor())
+        return {};
+
+    Optional<ByteBuffer> pdf;
+    auto receive = [](void* receiver, u8 const* bytes, size_t size) {
+        auto& pdf = *static_cast<Optional<ByteBuffer>*>(receiver);
+        if (auto buffer = ByteBuffer::copy(bytes, size); !buffer.is_error())
+            pdf = buffer.release_value();
+    };
+    auto token = m_next_rasterization_token++;
+    if (!did_rasterize(Layout::RustFFI::render_state_print_document_to_pdf(to_ffi_with_one_reference(), m_poster->to_ffi_with_one_reference(), token, &document, pages.data(), pages.size(), &pdf, receive)))
+        return {};
+    return pdf;
+}
+
 Optional<Snapshot> CompositorConnection::snapshot_image(Layout::RustFFI::FfiImageRasterization const& image, Gfx::IntSize size)
 {
     if (!can_send_message_to_compositor())

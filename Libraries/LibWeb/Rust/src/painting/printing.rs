@@ -4,18 +4,18 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The recording of a document laid out for printing, and the rasters of the pages it prints on. The document is laid
-//! out on its pages one under another, and the raster of a page shows the part of the recording that the page holds in
-//! its page area, on paper of its own.
+//! The recording of a document laid out for printing, and the rasters and PDF documents of the pages it prints on. The
+//! document is laid out on its pages one under another, and the raster of a page shows the part of the recording that
+//! the page holds in its page area, on paper of its own.
 
-use crate::css::css_pixels::{FfiCssPixelPoint, FfiCssPixelRect};
+use crate::css::css_pixels::{FfiCssPixelPoint, FfiCssPixelRect, FfiCssPixelSize};
 use crate::paint_stage::CompositorPoster;
 use crate::painting::display_list::commands::{ContextRef, VISUAL_VIEWPORT_NODE_INDEX};
 use crate::painting::rasterize::{RasterTarget, RasterizationOutcome, rasterize};
 use crate::painting::record::RecordingOutput;
-use libcompositing_rust::display_list::printed_page::PrintedPage;
+use libcompositing_rust::display_list::printed_page::{PrintedPage, PrintedPdfPage};
 use libcompositing_rust::display_list::raster_inside_context::RasterInsideContext;
-use libgfx_rust::{Color, FloatPoint, FloatRect};
+use libgfx_rust::{Color, FloatPoint, FloatRect, FloatSize};
 use libipc_rust::cpp_connection::{CppConnection, FfiConnection, FfiThreadSafeMessagePoster};
 use std::ffi::c_void;
 
@@ -38,6 +38,21 @@ pub struct FfiPrintedPageRaster {
     pub pixels_per_css_pixel: f64,
     pub paper_color: Color,
 }
+
+/// A page of a printed document, as a PDF document of its pages shows it.
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub struct FfiPrintedPdfPage {
+    /// The part of the laid-out document that the page shows in its page area.
+    pub document_rect: FfiCssPixelRect,
+    /// Where the page area is on the page.
+    pub page_area_origin: FfiCssPixelPoint,
+    pub paper_size: FfiCssPixelSize,
+    pub paper_color: Color,
+}
+
+/// The points of a PDF document per CSS pixel.
+pub const POINTS_PER_CSS_PIXEL: f64 = 72.0 / 96.0;
 
 impl PrintedDocument {
     /// What the compositor rasterizes `page` of the document with.
@@ -98,6 +113,71 @@ pub unsafe extern "C" fn render_state_rasterize_printed_page(
         &document.recording.resources,
         RasterTarget::PrintedPage(&connection, target_bitmap, document.printed_page(page)),
     )
+}
+
+/// Has the compositor draw `pages` of `document`, of which there are `page_count`, into a PDF document under `token`,
+/// waits for it to, and gives the bytes of the document to `receive`, with `receiver`.
+///
+/// # Safety
+///
+/// `connection` and `poster` must be as `render_state_rasterize_printed_page` takes them, `pages` must point at as
+/// many pages as `page_count`, and `receive` must be callable with `receiver` for the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn render_state_print_document_to_pdf(
+    connection: FfiConnection,
+    poster: FfiThreadSafeMessagePoster,
+    token: u64,
+    document: &PrintedDocument,
+    pages: *const FfiPrintedPdfPage,
+    page_count: usize,
+    receiver: *mut c_void,
+    receive: unsafe extern "C" fn(*mut c_void, *const u8, usize),
+) -> RasterizationOutcome {
+    // SAFETY: Guaranteed by the caller.
+    let (connection, poster) = unsafe { (CppConnection::adopt(connection), CompositorPoster::adopt(poster)) };
+    // SAFETY: As above.
+    let pages = unsafe { std::slice::from_raw_parts(pages, page_count) };
+    let Some(tree) = document.recording.visual_context_tree.clone() else {
+        return RasterizationOutcome::NotRasterized;
+    };
+    let pdf_pages = pages
+        .iter()
+        .map(|page| PrintedPdfPage {
+            paper_size: FloatSize {
+                width: (page.paper_size.width.to_double() * POINTS_PER_CSS_PIXEL) as f32,
+                height: (page.paper_size.height.to_double() * POINTS_PER_CSS_PIXEL) as f32,
+            },
+            // NB: The points of the document are the pixels of its pages.
+            page: document.printed_page(&FfiPrintedPageRaster {
+                document_rect: page.document_rect,
+                page_area_origin: page.page_area_origin,
+                pixels_per_css_pixel: POINTS_PER_CSS_PIXEL,
+                paper_color: page.paper_color,
+            }),
+        })
+        .collect();
+    let mut pdf = None;
+    // FIXME: Show the contents of scroll containers scrolled as far as they are on the screen.
+    // FIXME: Draw the documents of iframes, which the compositor composites from contexts of their own.
+    let outcome = rasterize(
+        &poster,
+        token,
+        &document.recording.display_list(),
+        tree,
+        Vec::new(),
+        document.recording.root_group_color,
+        &document.recording.resources,
+        RasterTarget::Pdf(&connection, pdf_pages, &mut pdf),
+    );
+    if !matches!(outcome, RasterizationOutcome::Rasterized) {
+        return outcome;
+    }
+    let Some(mapping) = pdf.and_then(|pdf| pdf.map_read_only().ok()) else {
+        return RasterizationOutcome::NotRasterized;
+    };
+    // SAFETY: Guaranteed by the caller, and the mapping holds as many bytes as it says.
+    unsafe { receive(receiver, mapping.as_ptr(), mapping.len()) };
+    RasterizationOutcome::Rasterized
 }
 
 /// # Safety

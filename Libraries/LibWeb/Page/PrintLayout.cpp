@@ -131,4 +131,26 @@ RefPtr<Gfx::Bitmap> PrintedDocument::render_page(size_t index, double pixels_per
     return bitmap.release_value();
 }
 
+Optional<ByteBuffer> PrintedDocument::print_to_pdf(ReadonlySpan<size_t> page_indices) const
+{
+    if (!m_page || !m_page->has_compositor_host() || page_indices.is_empty())
+        return {};
+
+    Vector<Layout::RustFFI::FfiPrintedPdfPage> pdf_pages;
+    pdf_pages.ensure_capacity(page_indices.size());
+    for (auto index : page_indices) {
+        if (index >= m_pages.size())
+            return {};
+        auto const& page = m_pages[index];
+        // FIXME: Turn the pages that @page rules give a page-orientation to as they ask.
+        pdf_pages.unchecked_append({
+            .document_rect = page.document_rect,
+            .page_area_origin = { page.geometry.margin_left, page.geometry.margin_top },
+            .paper_size = page.geometry.size,
+            .paper_color = Gfx::Color::White,
+        });
+    }
+    return m_page->compositor_host().print_to_pdf(m_recording, pdf_pages);
+}
+
 }

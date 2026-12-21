@@ -151,6 +151,9 @@ private:
     bool staged_rasterization_has_resources(WebContentClientId, u64 token, ReadonlySpan<u64> font_ids, ReadonlySpan<u64> image_frame_ids);
     bool begin_staged_rasterization(WebContentClientId, u64 token, Gfx::PaintingSurface* snapshot, Compositing::RustFFI::FfiRasterPainter&);
     void finish_staged_rasterization(WebContentClientId, u64 token);
+    bool begin_staged_pdf_page(WebContentClientId, u64 token, Gfx::FloatSize paper_size, Compositing::RustFFI::FfiRasterPainter&);
+    void end_staged_pdf_page(WebContentClientId, u64 token);
+    bool finish_staged_pdf_document(WebContentClientId, u64 token, Function<void(ReadonlyBytes)> const& receive);
     CanvasHost& canvas_host_of(WebContentClientId);
     void report_image_frame_contents(Web::CompositorContextId, void* receiver, void (*receive)(void*, ReadonlySpan<RustFFI::FfiImageFrameContent>));
     bool window_server_gpu_device(RustFFI::FfiWindowServerGpuDevice&);
@@ -167,6 +170,8 @@ private:
 
     HashMap<Web::CompositorContextId, NonnullOwnPtr<PresentedContext>> m_presented_contexts;
 
+    // A PDF document that a staged rasterization draws, page by page.
+    struct StagedPdfDocument;
     struct StagedRasterization {
         AK_MAKE_NONCOPYABLE(StagedRasterization);
         AK_MAKE_NONMOVABLE(StagedRasterization);
@@ -185,6 +190,7 @@ private:
         // raster of the same list in any other process.
         Optional<DisplayListPainterResources> painter_resources;
         OwnPtr<SkiaPainter> painter;
+        OwnPtr<StagedPdfDocument> pdf_document;
     };
     HashMap<WebContentClientId, HashMap<u64, NonnullOwnPtr<StagedRasterization>>> m_staged_rasterizations;
 

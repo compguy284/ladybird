@@ -17,6 +17,7 @@
 #include <LibCompositing/DisplayList/DisplayListResources.h>
 #include <LibCompositing/RustFFI.h>
 #include <LibGfx/Forward.h>
+#include <LibGfx/PixelRange.h>
 #include <LibGfx/Rect.h>
 #include <LibMedia/VideoSinkHandle.h>
 
@@ -94,6 +95,8 @@ public:
     AK_ALLOC_WITH_KMALLOC;
 
     SkiaPainter(Gfx::PaintingSurface&, Compositing::RustFFI::CanvasAtStart const&, PainterResources const&, PainterOptions);
+    // Paints into a canvas of no surface, such as a page of a PDF document, whose colors are in sRGB.
+    SkiaPainter(SkCanvas&, Compositing::RustFFI::CanvasAtStart const&, PainterResources const&, PainterOptions);
     ~SkiaPainter();
 
     // What the Rust replay drives the painter through.
@@ -106,7 +109,11 @@ private:
     struct PainterCallbacks;
 
     Gfx::PaintingSurface& surface() const { return *m_surface; }
+    SkCanvas& canvas() const { return m_canvas; }
+    // The canvas, once Skia is told to submit the work it holds if that holds too many of the GPU's resources.
     SkCanvas& canvas_for_drawing();
+    // The pixel range of the surface painted into, which a canvas of no surface shows in the standard range.
+    Gfx::PixelRange pixel_range() const;
     // What only the painter of a display list draws with.
     DisplayListRasterCache& raster_cache() const { return *m_resources.raster_cache(); }
 
@@ -148,7 +155,8 @@ private:
 
     PainterResources const& m_resources;
     PainterOptions m_options;
-    NonnullRefPtr<Gfx::PaintingSurface> m_surface;
+    RefPtr<Gfx::PaintingSurface> m_surface;
+    SkCanvas& m_canvas;
     SkColorSpace* m_color_space_of_colors { nullptr };
     Compositing::RustFFI::CanvasAtStart m_canvas_at_start;
 

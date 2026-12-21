@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <AK/ByteBuffer.h>
 #include <AK/Noncopyable.h>
 #include <AK/RefCounted.h>
 #include <AK/RefPtr.h>
@@ -44,6 +45,9 @@ public:
     // Draws the page at the index on white paper into a bitmap as big as the page, at the pixels per CSS pixel given.
     // Returns null if the compositor drew nothing.
     RefPtr<Gfx::Bitmap> render_page(size_t index, double pixels_per_css_pixel) const;
+    // Draws the pages at the indices, in the order given, on white paper into a PDF document. Returns none if there are
+    // no such pages, or if the compositor made no document.
+    Optional<ByteBuffer> print_to_pdf(ReadonlySpan<size_t> page_indices) const;
 
 private:
     friend class PrintLayout;

@@ -24,12 +24,14 @@ use crate::surfaces::painting_surface::{PaintingSurface, PixelRange};
 use crate::webgl::host::{ContextOptions, MappedMemory};
 use crate::webgl::replay::ReplayError;
 use ak::time::MonotonicTime;
-use libcompositing_rust::display_list::commands::CanvasId;
+use libcompositing_rust::display_list::commands::{CanvasId, VideoSinkHandle};
+use libcompositing_rust::display_list::printed_page::PrintedPage;
 use libcompositing_rust::display_list::raster_caches::RasterCaches;
-use libcompositing_rust::display_list::raster_inside_context::MAXIMUM_SNAPSHOT_LENGTH;
+use libcompositing_rust::display_list::raster_inside_context::{MAXIMUM_SNAPSHOT_LENGTH, RasterInsideContext};
 use libcompositing_rust::display_list::replay::{
     OpaqueSurface, OpaqueVideoFrame, ReplayCanvas, ReplayFrame, ReplayPainter, ReplaySelection, replay_display_list,
 };
+use libcompositing_rust::host::FfiRasterPainter;
 use libcompositing_rust::ipc_types::compositor_control_server::messages::{
     AwaitSynchronizedResizeFrame, AwaitSynchronizedResizeFrameResponse, BeginSynchronizedResize, BindPresentation,
     BindPresentationResponse, CommitSynchronizedResize, CommitSynchronizedResizeResponse, CreateRemoteLayer,
@@ -50,7 +52,7 @@ use libcompositing_rust::ipc_types::compositor_web_content_server::messages::{
     CreateWebglContext, CreateWebglContextResponse, DestroyCanvas2dContext, DestroyWebglContext,
     GetPlaceholderCanvasPixels, GetPlaceholderCanvasPixelsResponse, HurryRenderingOpportunity,
     InvalidateKeyboardScrollState, InvalidateKeyboardScrollStateResponse, InvalidateWheelEventListenerState,
-    PresentFrame, RasterizeDisplayList, RasterizeDisplayListResponse, RasterizeDisplayListWithoutReply,
+    PresentFrame, RasterizeDisplayList, RasterizeDisplayListResponse, RasterizeDisplayListWithoutReply, RasterizePrintedPagesToPdf, RasterizePrintedPagesToPdfResponse,
     ReadBackCanvas2dPixels, ReadBackCanvas2dPixelsResponse, ReleasePlaceholderCanvas, ReleaseSnapshot,
     ReleaseVideoFrameHold, RemoveVideoSink, RequestRenderingOpportunity, ReserveCanvasIds, ReserveCanvasIdsResponse,
     RouteFirstWheelStepForTesting, RouteFirstWheelStepForTestingResponse, ScrollStateForTesting,
@@ -76,7 +78,7 @@ use libcompositing_rust::scrolling::{
     CompositorContextId, KeyEvent, KeyModifier, MouseButton, MouseEvent, MouseEventType, PendingAsyncScrollUpdates,
     PinchEvent, ScrollRequest,
 };
-use libgfx_rust::{Color, FloatPoint, IntRect, IntSize};
+use libgfx_rust::{Color, FloatPoint, FloatSize, IntRect, IntSize};
 use libipc_rust::{DecodeError, DispatchError, EncodedMessage, EndpointMessage, Misbehavior};
 use std::io::Write;
 use std::rc::Rc;
@@ -258,6 +260,12 @@ impl MessagesFromWebContent<'_> {
             PreparedWebContentMessage::RasterizeDisplayListWithoutReply(message) => {
                 self.commit_staged_rasterization(*message, None)?;
             }
+            PreparedWebContentMessage::RasterizePrintedPagesToPdf(message) => {
+                let response = RasterizePrintedPagesToPdfResponse {
+                    pdf: self.commit_staged_pdf_rasterization(*message)?,
+                };
+                return Ok(Some(response.encode_message()?));
+            }
             PreparedWebContentMessage::CreateSnapshot(message) => self.commit_snapshot(*message)?,
             PreparedWebContentMessage::Canvas2dStream(segments) => {
                 let segments =
@@ -301,12 +309,9 @@ impl MessagesFromWebContent<'_> {
         Ok(())
     }
 
-    /// Rasterizes a prepared list into the snapshot, or else into the bitmap staged for it, and answers whether it did.
-    fn commit_staged_rasterization(
-        &mut self,
-        message: PreparedRasterization,
-        snapshot: Option<&Rc<PaintingSurface>>,
-    ) -> Result<bool, Misbehavior> {
+    /// Takes the rasterization of a prepared list, if it can be rasterized with what was staged for it, or else drops
+    /// what was staged.
+    fn staged_rasterization(&self, message: PreparedRasterization) -> Result<Option<Rasterization>, Misbehavior> {
         let raster = self.core.raster();
         let (client, token) = (self.client_id.0, message.token);
         let not_rasterized = |reason: &str| {
@@ -315,17 +320,9 @@ impl MessagesFromWebContent<'_> {
                 "Compositor: Not rasterizing display list from WebContent: {reason}"
             );
             raster.discard_staged_rasterization(client, token);
-            Ok(false)
+            Ok(None)
         };
-        let Rasterization {
-            storage,
-            tree,
-            scroll_offsets,
-            inside_context,
-            printed_page,
-            image_frame_ids,
-            root_group_color,
-        } = match message.rasterization {
+        let rasterization = match message.rasterization {
             Ok(rasterization) => rasterization,
             Err(RasterizationFailure::Receive(error)) => {
                 let _ = writeln!(
@@ -343,9 +340,69 @@ impl MessagesFromWebContent<'_> {
             }
             Err(RasterizationFailure::Skip(reason)) => return not_rasterized(reason),
         };
-        if !raster.staged_rasterization_has_resources(client, token, &storage.summary().font_ids, &image_frame_ids) {
+        if !raster.staged_rasterization_has_resources(
+            client,
+            token,
+            &rasterization.storage.summary().font_ids,
+            &rasterization.image_frame_ids,
+        ) {
             return not_rasterized("Display list draws resources that were not staged for it");
         }
+        Ok(Some(rasterization))
+    }
+
+    /// Rasterizes a prepared list into the snapshot, or else into the bitmap staged for it, and answers whether it did.
+    fn commit_staged_rasterization(
+        &mut self,
+        message: PreparedRasterization,
+        snapshot: Option<&Rc<PaintingSurface>>,
+    ) -> Result<bool, Misbehavior> {
+        let (client, token) = (self.client_id.0, message.token);
+        let Some(rasterization) = self.staged_rasterization(message)? else {
+            return Ok(false);
+        };
+        let time_ns = self.now.nanoseconds();
+        let current_video_frame = |sink_handle| -> Option<OpaqueVideoFrame> {
+            let frame = self.core.raster().current_video_frame(self.client_id, sink_handle)?;
+            Some(frame)
+        };
+        let current_canvas_surface = |canvas_id| -> Option<OpaqueSurface> {
+            let surface = self.core.raster().surface_shown_by_canvas(self.client_id, canvas_id)?;
+            Some(surface)
+        };
+        let success = self.core.raster().rasterize_staged(client, token, snapshot, |painter| {
+            let inside_context = rasterization
+                .inside_context
+                .as_ref()
+                .map(|(inside_context, clips)| (*inside_context, clips.as_slice()));
+            replay_rasterization(
+                painter,
+                &rasterization,
+                time_ns,
+                &current_video_frame,
+                &current_canvas_surface,
+                inside_context,
+                rasterization.printed_page.as_ref(),
+            );
+        });
+        Ok(success)
+    }
+
+    /// Draws the pages of a prepared list into a PDF document, and answers the document in shared memory, if it could
+    /// be made.
+    fn commit_staged_pdf_rasterization(
+        &mut self,
+        message: PreparedRasterization,
+    ) -> Result<Option<Core_AnonymousBuffer>, Misbehavior> {
+        let (client, token) = (self.client_id.0, message.token);
+        let Some(rasterization) = self.staged_rasterization(message)? else {
+            return Ok(None);
+        };
+        let raster = self.core.raster();
+        let Some((_, clips_left_to_composite)) = &rasterization.inside_context else {
+            raster.discard_staged_rasterization(client, token);
+            return Ok(None);
+        };
         let time_ns = self.now.nanoseconds();
         let current_video_frame = |sink_handle| -> Option<OpaqueVideoFrame> {
             let frame = raster.current_video_frame(self.client_id, sink_handle)?;
@@ -355,41 +412,80 @@ impl MessagesFromWebContent<'_> {
             let surface = raster.surface_shown_by_canvas(self.client_id, canvas_id)?;
             Some(surface)
         };
-        let success = raster.rasterize_staged(client, token, snapshot, |painter| {
-            let frame = ReplayFrame {
-                scroll_offsets: &scroll_offsets,
-                current_video_frame: &current_video_frame,
-                current_canvas_surface: &current_canvas_surface,
-                ..ReplayFrame::unscrolled(time_ns)
-            };
-            let mut start = painter.start;
-            if let Some(page) = &printed_page {
-                page.begin_page(painter);
-                start.clip_bounds = start
-                    .clip_bounds
-                    .intersected(libgfx_rust::enclosing_int_rect(page.page_area));
-            }
-            let selection = match &inside_context {
-                Some((inside_context, clips_left_to_composite)) => {
-                    start.matrix = inside_context.canvas_matrix();
-                    painter.set_matrix(&start.matrix);
-                    inside_context.replay_selection(clips_left_to_composite)
-                }
-                None => ReplaySelection::default(),
-            };
-            replay_display_list(
-                &tree,
-                &storage,
-                root_group_color,
-                &frame,
-                selection,
-                ReplayCanvas::new(start, painter, &mut RasterCaches::default()),
+        let paper_sizes: Vec<FloatSize> = rasterization.pdf_pages.iter().map(|page| page.paper_size).collect();
+        let document = raster.rasterize_staged_to_pdf(client, token, &paper_sizes, |index, painter| {
+            let page = &rasterization.pdf_pages[index].page;
+            replay_rasterization(
+                painter,
+                &rasterization,
+                time_ns,
+                &current_video_frame,
+                &current_canvas_surface,
+                Some((page.inside_context, clips_left_to_composite)),
+                Some(page),
             );
-            if printed_page.is_some() {
-                painter.pop();
-            }
         });
-        Ok(success)
+        let Some(document) = document else {
+            let _ = writeln!(
+                std::io::stderr(),
+                "Compositor: Could not make a PDF document of printed pages"
+            );
+            return Ok(None);
+        };
+        let buffer = Core_AnonymousBuffer::create(document.len())
+            .and_then(|buffer| buffer.map_read_write().map(|mapping| (buffer, mapping)));
+        let Ok((buffer, mapping)) = buffer else {
+            return Ok(None);
+        };
+        if mapping.copy_from(0, &document).is_err() {
+            return Ok(None);
+        }
+        Ok(Some(buffer))
+    }
+}
+
+/// Replays what a rasterization draws through a painter whose matrix is the identity, inside the context if one is
+/// given, and on the printed page if one is given.
+fn replay_rasterization(
+    painter: &mut FfiRasterPainter,
+    rasterization: &Rasterization,
+    time_ns: i64,
+    current_video_frame: &dyn Fn(VideoSinkHandle) -> Option<OpaqueVideoFrame>,
+    current_canvas_surface: &dyn Fn(CanvasId) -> Option<OpaqueSurface>,
+    inside_context: Option<(RasterInsideContext, &[bool])>,
+    printed_page: Option<&PrintedPage>,
+) {
+    let frame = ReplayFrame {
+        scroll_offsets: &rasterization.scroll_offsets,
+        current_video_frame,
+        current_canvas_surface,
+        ..ReplayFrame::unscrolled(time_ns)
+    };
+    let mut start = painter.start;
+    if let Some(page) = printed_page {
+        page.begin_page(painter);
+        start.clip_bounds = start
+            .clip_bounds
+            .intersected(libgfx_rust::enclosing_int_rect(page.page_area));
+    }
+    let selection = match inside_context {
+        Some((inside_context, clips_left_to_composite)) => {
+            start.matrix = inside_context.canvas_matrix();
+            painter.set_matrix(&start.matrix);
+            inside_context.replay_selection(clips_left_to_composite)
+        }
+        None => ReplaySelection::default(),
+    };
+    replay_display_list(
+        &rasterization.tree,
+        &rasterization.storage,
+        rasterization.root_group_color,
+        &frame,
+        selection,
+        ReplayCanvas::new(start, painter, &mut RasterCaches::default()),
+    );
+    if printed_page.is_some() {
+        painter.pop();
     }
 }
 
@@ -976,6 +1072,13 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
     }
 
     fn rasterize_display_list_without_reply(&mut self, _: RasterizeDisplayListWithoutReply) -> Result<(), Misbehavior> {
+        unreachable!("this message is prepared on the client work queue")
+    }
+
+    fn rasterize_printed_pages_to_pdf(
+        &mut self,
+        _: RasterizePrintedPagesToPdf,
+    ) -> Result<RasterizePrintedPagesToPdfResponse, Misbehavior> {
         unreachable!("this message is prepared on the client work queue")
     }
 

@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<style>
+    body {
+        margin: 0;
+        font: 20px sans-serif;
+    }
+    .page {
+        height: 400px;
+        break-after: page;
+    }
+    @media print {
+        #out {
+            display: none;
+        }
+    }
+</style>
+<div class="page">First page</div>
+<div class="page">Second page<br><img src="../../../Assets/120.png" width="60"></div>
+<div class="page">Third page</div>
+<script src="../include.js"></script>
+<script>
+    function describe(base64) {
+        const pdf = atob(base64);
+        const mediaBoxes = [...pdf.matchAll(/\/MediaBox\s*\[([^\]]*)\]/g)].map(match => match[1].trim().split(/\s+/).join(" "));
+        return [
+            `header: ${pdf.substring(0, 8)}`,
+            `pages: ${(pdf.match(/\/Type\s*\/Page\b/g) || []).length}`,
+            `media boxes: ${mediaBoxes.join(", ")}`,
+            `embedded fonts: ${(pdf.match(/\/FontFile2\b/g) || []).length > 0}`,
+            `images: ${(pdf.match(/\/Subtype\s*\/Image\b/g) || []).length}`,
+        ].join("\n");
+    }
+
+    asyncTest(async done => {
+        await new Promise(resolve => window.addEventListener("load", resolve));
+
+        println("All pages, on Letter paper:");
+        println(describe(internals.printToPDF({ width: 816, height: 1056, marginTop: 48, marginRight: 48, marginBottom: 48, marginLeft: 48 })));
+
+        println("The third and first pages, on smaller paper:");
+        println(describe(internals.printToPDF({ width: 600, height: 480 }, [2, 0])));
+
+        println("The second page alone:");
+        println(describe(internals.printToPDF({ width: 600, height: 480 }, [1])));
+
+        try {
+            internals.printToPDF({ width: 600, height: 480 }, [3]);
+        } catch (error) {
+            println(`A page that is not there: ${error.name}`);
+        }
+        done();
+    });
+</script>

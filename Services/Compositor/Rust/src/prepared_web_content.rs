@@ -13,7 +13,7 @@ use crate::host::WebContentClientId;
 use crate::raster_host::FfiSharedMemoryMapper;
 use libcompositing_rust::display_list::canvas_2d::{Canvas2DTapeSummary, drop_overwritten_draws_of_canvas_2d_tape};
 use libcompositing_rust::display_list::commands::CanvasId;
-use libcompositing_rust::display_list::printed_page::PrintedPage;
+use libcompositing_rust::display_list::printed_page::{MAXIMUM_PDF_PAGE_COUNT, PrintedPage, PrintedPdfPage};
 use libcompositing_rust::display_list::raster_inside_context::RasterInsideContext;
 use libcompositing_rust::display_list::storage::{DisplayListStorage, ListChunk, PackedChunkSize};
 use libcompositing_rust::display_list::validate::{ValidationError, validate_canvas_2d_tape};
@@ -34,6 +34,7 @@ pub enum PreparedWebContentMessage {
     VisualContextTree(Box<PreparedVisualContextUpdate>),
     RasterizeDisplayList(Box<PreparedRasterization>),
     RasterizeDisplayListWithoutReply(Box<PreparedRasterization>),
+    RasterizePrintedPagesToPdf(Box<PreparedRasterization>),
     CreateSnapshot(Box<PreparedSnapshot>),
     Canvas2dStream(Result<Vec<PreparedCanvas2DSegment>, ValidationError>),
 }
@@ -84,6 +85,17 @@ impl PreparedWebContentMessage {
                         mapper,
                     ),
                 )))
+            },
+            RasterizePrintedPagesToPdf::MESSAGE_ID => |decoder, _, _, mapper| {
+                let message: RasterizePrintedPagesToPdf = decoder.decode()?;
+                Ok(Self::RasterizePrintedPagesToPdf(Box::new(PreparedRasterization::new(
+                    message.token,
+                    message.display_list,
+                    message.visual_context_tree,
+                    Vec::new(),
+                    Area::PrintedPdfPages(message.pages),
+                    mapper,
+                ))))
             },
             CreateSnapshot::MESSAGE_ID => |decoder, _, _, mapper| {
                 let message: CreateSnapshot = decoder.decode()?;
@@ -316,6 +328,8 @@ enum Area {
     Whole(Option<RasterInsideContext>),
     /// A page of a document laid out for printing.
     PrintedPage(PrintedPage),
+    /// The pages of a PDF document, which all draw inside the same context.
+    PrintedPdfPages(Vec<PrintedPdfPage>),
 }
 
 pub struct Rasterization {
@@ -324,6 +338,9 @@ pub struct Rasterization {
     pub scroll_offsets: Vec<FloatPoint>,
     pub inside_context: Option<(RasterInsideContext, Vec<bool>)>,
     pub printed_page: Option<PrintedPage>,
+    /// The pages of the PDF document to draw, each inside the context of `inside_context` at a scale and an origin of
+    /// its own.
+    pub pdf_pages: Vec<PrintedPdfPage>,
     pub image_frame_ids: Vec<u64>,
     pub root_group_color: Color,
 }
@@ -344,9 +361,11 @@ impl PreparedRasterization {
     ) -> Self {
         use RasterizationFailure::{Misbehavior, Receive, Skip};
 
-        let (inside_context, printed_page) = match area {
-            Area::Whole(inside_context) => (inside_context, None),
-            Area::PrintedPage(page) => (Some(page.inside_context), Some(page)),
+        let is_pdf = matches!(area, Area::PrintedPdfPages(_));
+        let (inside_context, printed_page, pdf_pages) = match area {
+            Area::Whole(inside_context) => (inside_context, None, Vec::new()),
+            Area::PrintedPage(page) => (Some(page.inside_context), Some(page), Vec::new()),
+            Area::PrintedPdfPages(pages) => (pages.first().map(|page| page.page.inside_context), None, pages),
         };
 
         let SharedDisplayList {
@@ -380,6 +399,24 @@ impl PreparedRasterization {
                     "WebContent asked to rasterize a printed page whose page area is not a rectangle",
                 ));
             }
+            if let Some(first_page) = pdf_pages.first() {
+                if pdf_pages.len() > MAXIMUM_PDF_PAGE_COUNT {
+                    return Err(Misbehavior(
+                        "WebContent asked for a PDF document of more pages than there can be",
+                    ));
+                }
+                if !pdf_pages.iter().all(|page| {
+                    page.is_valid()
+                        && page.page.inside_context.context == first_page.page.inside_context.context
+                        && page.page.inside_context.is_valid_under(&tree)
+                }) {
+                    return Err(Misbehavior(
+                        "WebContent asked for a PDF document with a page that cannot be drawn",
+                    ));
+                }
+            } else if is_pdf {
+                return Err(Misbehavior("WebContent asked for a PDF document of no pages"));
+            }
             if let Some(inside_context) = inside_context {
                 if !inside_context.is_valid_under(&tree) {
                     return Err(Misbehavior(
@@ -402,6 +439,7 @@ impl PreparedRasterization {
                 scroll_offsets,
                 inside_context,
                 printed_page,
+                pdf_pages,
                 image_frame_ids,
                 root_group_color: properties.root_group_color,
             })

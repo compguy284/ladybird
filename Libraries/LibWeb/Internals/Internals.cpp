@@ -3006,6 +3006,33 @@ static WebIDL::ExceptionOr<Utf16String> render_printed_page(HTML::Window& window
     return builder.to_string();
 }
 
+static WebIDL::ExceptionOr<Utf16String> print_to_pdf(HTML::Window& window, CSS::PageGeometry const& user_agent_geometry, ReadonlySpan<u32> page_indices)
+{
+    RefPtr<PrintedDocument> printed_document;
+    {
+        PrintLayout print_layout { window.page(), user_agent_geometry };
+        printed_document = print_layout.record();
+    }
+    if (!printed_document)
+        return "Nothing recorded"_utf16;
+
+    Vector<size_t> indices;
+    if (page_indices.is_empty()) {
+        for (size_t index = 0; index < printed_document->pages().size(); ++index)
+            indices.append(index);
+    } else {
+        for (auto index : page_indices) {
+            if (index >= printed_document->pages().size())
+                return WebIDL::IndexSizeError::create("No page at the index"_utf16);
+            indices.append(index);
+        }
+    }
+    auto pdf = printed_document->print_to_pdf(indices);
+    if (!pdf.has_value())
+        return "Nothing drawn"_utf16;
+    return Utf16String::from_utf8(MUST(encode_base64(*pdf)));
+}
+
 static void begin_print_session(HTML::Window& window)
 {
     window.page().begin_print_session();
@@ -3744,6 +3771,7 @@ void web_internals_set_media_type(HTML::Window&, bool print);
 FlatPtr web_internals_page_geometry(HTML::Window&, u32 page_index, double width, double height, double margin_top, double margin_right, double margin_bottom, double margin_left, bool blank);
 FlatPtr web_internals_print_layout(HTML::Window&, double width, double height, double margin_top, double margin_right, double margin_bottom, double margin_left, FlatPtr const* selectors, DOM::Element* const* elements, size_t selector_count);
 bool web_internals_render_printed_page(DOM::RustFFI::HookException*, HTML::Window&, u32 page_index, double width, double height, double margin_top, double margin_right, double margin_bottom, double margin_left, double pixels_per_css_pixel, double const* sample_points, size_t sample_point_count, bool png, FlatPtr& report);
+bool web_internals_print_to_pdf(DOM::RustFFI::HookException*, HTML::Window&, double width, double height, double margin_top, double margin_right, double margin_bottom, double margin_left, u32 const* page_indices, size_t page_index_count, FlatPtr& pdf);
 void web_internals_begin_print_session(HTML::Window&);
 void web_internals_take_print_session_events(HTML::Window&, void* events, void (*append)(void*, FlatPtr));
 void web_internals_set_page_focus(HTML::Window&, bool has_focus);
@@ -4599,6 +4627,16 @@ bool web_internals_render_printed_page(DOM::RustFFI::HookException* exception, H
     if (!DOM::completed_normally(*exception, result))
         return false;
     report = result.release_value().into_raw();
+    return true;
+}
+
+bool web_internals_print_to_pdf(DOM::RustFFI::HookException* exception, HTML::Window& window, double width, double height, double margin_top, double margin_right, double margin_bottom, double margin_left, u32 const* page_indices, size_t page_index_count, FlatPtr& pdf)
+{
+    auto user_agent_geometry = page_geometry_from(width, height, margin_top, margin_right, margin_bottom, margin_left);
+    auto result = print_to_pdf(window, user_agent_geometry, { page_indices, page_index_count });
+    if (!DOM::completed_normally(*exception, result))
+        return false;
+    pdf = result.release_value().into_raw();
     return true;
 }
 

@@ -24,12 +24,12 @@ use crate::painting::vector_image_cache::{FfiVectorImageKey, VectorImageKey};
 use crate::painting::vector_image_records::{VectorImageRecords, display_list_holding_vector_image_records};
 use crate::painting::visual_context::{SpatialData, SpatialNodeTransforms, VisualContextTree, WorldTransforms};
 use crate::render_state::DocumentHost;
-use libcompositing_rust::display_list::printed_page::PrintedPage;
+use libcompositing_rust::display_list::printed_page::{PrintedPage, PrintedPdfPage};
 use libcompositing_rust::display_list::raster_inside_context::{MAXIMUM_SNAPSHOT_LENGTH, RasterInsideContext};
-use libcompositing_rust::ipc_types::Compositing_DisplayListProperties;
 use libcompositing_rust::ipc_types::compositor_web_content_server::messages::{
-    CreateSnapshot, RasterizeDisplayList, RasterizeDisplayListWithoutReply,
+    CreateSnapshot, RasterizeDisplayList, RasterizeDisplayListWithoutReply, RasterizePrintedPagesToPdf,
 };
+use libcompositing_rust::ipc_types::{Compositing_DisplayListProperties, Core_AnonymousBuffer};
 use libgfx_rust::font::FontHandle;
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libgfx_rust::{FloatPoint, FloatRect, IntSize, ScalingMode, enclosing_int_rect};
@@ -167,6 +167,12 @@ pub(crate) enum RasterTarget<'a> {
     /// A shareable `Gfx::Bitmap` of the host's, which the call waits for the compositor to rasterize a page of a
     /// document laid out for printing into.
     PrintedPage(&'a CppConnection, *const c_void, PrintedPage),
+    /// A PDF document of the pages, which the call waits for the compositor to draw, and which is put in the slot.
+    Pdf(
+        &'a CppConnection,
+        Vec<PrintedPdfPage>,
+        &'a mut Option<Core_AnonymousBuffer>,
+    ),
 }
 
 /// Stages what the display list draws under `token` and has the compositor rasterize it into `target`, against `tree`,
@@ -221,7 +227,7 @@ pub(crate) fn rasterize(
         RasterTarget::Bitmap(_, target_bitmap)
         | RasterTarget::BitmapForCompositor(target_bitmap)
         | RasterTarget::PrintedPage(_, target_bitmap, _) => target_bitmap,
-        RasterTarget::Snapshot(..) => core::ptr::null(),
+        RasterTarget::Snapshot(..) | RasterTarget::Pdf(..) => core::ptr::null(),
     };
     // SAFETY: The caller keeps a target bitmap live for the call.
     if !unsafe { poster.stage_rasterization(token, &fonts, &image_frames, target_bitmap) } {
@@ -258,6 +264,21 @@ pub(crate) fn rasterize(
             visual_context_tree: tree,
             scroll_offsets,
         })),
+        RasterTarget::Pdf(connection, pages, document) => match connection.send_sync(RasterizePrintedPagesToPdf {
+            token,
+            display_list,
+            visual_context_tree: tree,
+            pages,
+        }) {
+            Some(response) => match response.pdf {
+                Some(pdf) => {
+                    *document = Some(pdf);
+                    RasterizationOutcome::Rasterized
+                }
+                None => RasterizationOutcome::NotRasterized,
+            },
+            None => RasterizationOutcome::CompositorLost,
+        },
         RasterTarget::Snapshot(size, inside_context) => posted(poster.post(CreateSnapshot {
             token,
             size,

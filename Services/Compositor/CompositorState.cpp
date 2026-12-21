@@ -31,8 +31,11 @@
 #include <LibIPC/ReplyScope.h>
 #include <LibWebCommon/Page/Screenshot.h>
 #include <core/SkCanvas.h>
+#include <core/SkDocument.h>
 #include <core/SkImage.h>
+#include <core/SkStream.h>
 #include <core/SkSurface.h>
+#include <docs/SkPDFDocument.h>
 
 #ifdef USE_DIRECTX
 #    include <LibGfx/Direct3DContext.h>
@@ -970,6 +973,80 @@ void CompositorState::finish_staged_rasterization(WebContentClientId client, u64
     }
 }
 
+struct CompositorState::StagedPdfDocument {
+    AK_MAKE_NONCOPYABLE(StagedPdfDocument);
+    AK_MAKE_NONMOVABLE(StagedPdfDocument);
+
+public:
+    AK_ALLOC_WITH_KMALLOC;
+
+    StagedPdfDocument() = default;
+
+    SkDynamicMemoryWStream stream;
+    sk_sp<SkDocument> document;
+    bool has_page_open { false };
+};
+
+bool CompositorState::begin_staged_pdf_page(WebContentClientId client, u64 token, Gfx::FloatSize paper_size, Compositing::RustFFI::FfiRasterPainter& painter)
+{
+    auto* rasterization = staged_rasterization(client, token);
+    // NB: A PDF document is drawn by a rasterization that was staged without a target bitmap.
+    if (!rasterization || rasterization->target_bitmap.is_valid() || rasterization->target_surface || rasterization->painter)
+        return false;
+
+    if (!rasterization->pdf_document) {
+        auto pdf_document = make<StagedPdfDocument>();
+        SkPDF::Metadata metadata;
+        metadata.fCreator = "Ladybird";
+        metadata.fProducer = "Ladybird";
+        // NB: Images are embedded without loss, deflated, so the document needs no JPEG codec, which Skia need not have.
+        metadata.allowNoJpegs = true;
+        pdf_document->document = SkPDF::MakeDocument(&pdf_document->stream, metadata);
+        if (!pdf_document->document)
+            return false;
+        rasterization->pdf_document = move(pdf_document);
+
+        rasterization->painter_resources.emplace(nullptr, rasterization->fonts, rasterization->raster_cache, &rasterization->image_frames);
+    }
+
+    auto& pdf_document = *rasterization->pdf_document;
+    VERIFY(!pdf_document.has_page_open);
+    auto* canvas = pdf_document.document->beginPage(paper_size.width(), paper_size.height());
+    if (!canvas)
+        return false;
+    pdf_document.has_page_open = true;
+
+    Compositing::RustFFI::CanvasAtStart whole_page { .matrix = Gfx::FloatMatrix4x4::identity(), .clip_bounds = Gfx::FloatRect { {}, paper_size }.to_type<int>(), .allows_lcd_text = false };
+    rasterization->painter = make<SkiaPainter>(*canvas, whole_page, *rasterization->painter_resources, PainterOptions {});
+    painter = rasterization->painter->raster_painter();
+    return true;
+}
+
+void CompositorState::end_staged_pdf_page(WebContentClientId client, u64 token)
+{
+    auto* rasterization = staged_rasterization(client, token);
+    if (!rasterization || !rasterization->pdf_document || !rasterization->pdf_document->has_page_open)
+        return;
+    rasterization->painter = nullptr;
+    rasterization->pdf_document->document->endPage();
+    rasterization->pdf_document->has_page_open = false;
+}
+
+bool CompositorState::finish_staged_pdf_document(WebContentClientId client, u64 token, Function<void(ReadonlyBytes)> const& receive)
+{
+    auto* rasterization = staged_rasterization(client, token);
+    if (!rasterization || !rasterization->pdf_document || rasterization->pdf_document->has_page_open) {
+        finish_staged_rasterization(client, token);
+        return false;
+    }
+    auto& pdf_document = *rasterization->pdf_document;
+    pdf_document.document->close();
+    auto data = pdf_document.stream.detachAsData();
+    receive({ data->bytes(), data->size() });
+    finish_staged_rasterization(client, token);
+    return true;
+}
+
 void CompositorState::report_image_frame_contents(Web::CompositorContextId context_id, void* receiver, void (*receive)(void*, ReadonlySpan<RustFFI::FfiImageFrameContent>))
 {
     Vector<RustFFI::FfiImageFrameContent> image_frames;
@@ -1371,6 +1448,9 @@ RustFFI::FfiRasterHost CompositorState::raster_host(CompositorState& state)
         .staged_rasterization_has_resources = [](void* host, u64 client, u64 token, ReadonlySpan<u64> font_ids, ReadonlySpan<u64> image_frame_ids) { return state_of(host).staged_rasterization_has_resources(WebContentClientId { client }, token, font_ids, image_frame_ids); },
         .begin_staged_rasterization = [](void* host, u64 client, u64 token, Gfx::PaintingSurface const* snapshot, Compositing::RustFFI::FfiRasterPainter* painter) { return state_of(host).begin_staged_rasterization(WebContentClientId { client }, token, const_cast<Gfx::PaintingSurface*>(snapshot), *painter); },
         .finish_staged_rasterization = [](void* host, u64 client, u64 token) { state_of(host).finish_staged_rasterization(WebContentClientId { client }, token); },
+        .begin_staged_pdf_page = [](void* host, u64 client, u64 token, float paper_width, float paper_height, Compositing::RustFFI::FfiRasterPainter* painter) { return state_of(host).begin_staged_pdf_page(WebContentClientId { client }, token, { paper_width, paper_height }, *painter); },
+        .end_staged_pdf_page = [](void* host, u64 client, u64 token) { state_of(host).end_staged_pdf_page(WebContentClientId { client }, token); },
+        .finish_staged_pdf_document = [](void* host, u64 client, u64 token, void* receiver, void (*receive)(void*, u8 const*, size_t)) { return state_of(host).finish_staged_pdf_document(WebContentClientId { client }, token, [&](ReadonlyBytes bytes) { receive(receiver, bytes.data(), bytes.size()); }); },
         .create_canvas_2d_surface = [](void* host, Gfx::IntSize size, bool alpha, bool in_memory, Web::Bindings::PredefinedColorSpace color_space) -> Gfx::PaintingSurface const* {
             auto surface = Gfx::PaintingSurface::try_create_with_size(size, alpha ? Gfx::BitmapFormat::BGRA8888 : Gfx::BitmapFormat::BGRx8888, Gfx::AlphaType::Premultiplied, in_memory ? nullptr : state_of(host).m_skia_backend_context, Compositing::gfx_color_space_for(color_space));
             // NB: Memory for a canvas of a valid size can still run out.

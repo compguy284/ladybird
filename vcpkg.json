@@ -195,7 +195,8 @@
         "metal",
         "fontconfig",
         "harfbuzz",
-        "icu"
+        "icu",
+        "pdf"
       ]
     },
     {
@@ -206,7 +207,8 @@
         "freetype",
         "harfbuzz",
         "icu",
-        "direct3d"
+        "direct3d",
+        "pdf"
       ]
     },
     {
@@ -218,6 +220,7 @@
         "fontconfig",
         "harfbuzz",
         "icu",
+        "pdf",
         "vulkan"
       ]
     },
@@ -226,6 +229,7 @@
       "platform": "android",
       "default-features": false,
       "features": [
+        "pdf",
         "vulkan"
       ]
     },

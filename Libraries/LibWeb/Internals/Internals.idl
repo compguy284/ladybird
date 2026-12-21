@@ -719,6 +719,9 @@ interface Internals {
     // Prints the document on the paper and margins of the user agent given and draws the page at the index, and reports
     // the size of its raster and the colors of the raster at the points given, in CSS pixels of the page.
     DOMString renderPrintedPage(unsigned long pageIndex, optional PageGeometryInit userAgentGeometry = {}, optional PrintedPageRasterOptions options = {});
+    // Prints the document on the paper and margins of the user agent given into a PDF document of the pages at the
+    // indices, or of all of them if none are given, and returns the document in base64.
+    DOMString printToPDF(optional PageGeometryInit userAgentGeometry = {}, optional sequence<unsigned long> pageIndices = []);
     // Runs the printing steps for the top-level document as though the user asked to print it, in a task.
     undefined beginPrintSession();
     // What the print sessions of the page were asked since the last call, oldest first.

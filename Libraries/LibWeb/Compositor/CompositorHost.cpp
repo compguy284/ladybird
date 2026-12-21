@@ -209,6 +209,14 @@ bool CompositorHost::rasterize_printed_page(Layout::RustFFI::PrintedDocument con
     return connection->rasterize_printed_page(document, page, move(target));
 }
 
+Optional<ByteBuffer> CompositorHost::print_to_pdf(Layout::RustFFI::PrintedDocument const& document, ReadonlySpan<Layout::RustFFI::FfiPrintedPdfPage> pages) const
+{
+    auto* connection = compositor_connection();
+    if (!connection)
+        return {};
+    return connection->print_to_pdf(document, pages);
+}
+
 Optional<Snapshot> CompositorHost::snapshot_image(Layout::RustFFI::FfiImageRasterization const& image, Gfx::IntSize size) const
 {
     auto* connection = compositor_connection();

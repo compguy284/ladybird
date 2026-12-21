@@ -32,7 +32,7 @@ use libcompositing_rust::display_list::storage::{
 use libcompositing_rust::host::FfiRasterPainter;
 use libcompositing_rust::ipc_types::{Core_AnonymousBuffer, Gfx_AlphaType, Web_Bindings_PredefinedColorSpace};
 use libcompositing_rust::webgl::ImageSource;
-use libgfx_rust::{Color, IntPoint, IntRect, IntSize};
+use libgfx_rust::{Color, FloatSize, IntPoint, IntRect, IntSize};
 use libmedia_rust::video_frame::VideoFrame;
 use std::cell::{RefCell, RefMut};
 use std::collections::HashMap;
@@ -311,6 +311,23 @@ pub struct FfiRasterHost {
         unsafe extern "C" fn(*mut c_void, u64, u64, *const PaintingSurface, *mut FfiRasterPainter) -> bool,
     /// Ends the painting that began, flushes it into the target, and drops what was staged.
     pub finish_staged_rasterization: unsafe extern "C" fn(*mut c_void, u64, u64),
+    /// Arguments: the client, the token of a rasterization staged without a target bitmap, the width and the height of
+    /// the paper in points, and where to write the painter. Begins a page of the PDF document that the rasterization
+    /// draws, which the first page begins, and writes the painter that paints into it, with the resources of the
+    /// rasterization, until `end_staged_pdf_page`. Answers false if the page cannot be painted into.
+    pub begin_staged_pdf_page: unsafe extern "C" fn(*mut c_void, u64, u64, f32, f32, *mut FfiRasterPainter) -> bool,
+    /// Ends the page of the PDF document that began.
+    pub end_staged_pdf_page: unsafe extern "C" fn(*mut c_void, u64, u64),
+    /// Arguments: the client, the token, and a receiver that is given the bytes of the document. Finishes the PDF
+    /// document of the rasterization, gives it to the receiver, and drops what was staged. Answers whether there was a
+    /// document to give.
+    pub finish_staged_pdf_document: unsafe extern "C" fn(
+        *mut c_void,
+        u64,
+        u64,
+        *mut c_void,
+        unsafe extern "C" fn(*mut c_void, *const u8, usize),
+    ) -> bool,
 
     /// Arguments: the size of the surface, whether it has alpha, whether it is in memory rather than on the GPU, and
     /// the color space of its pixels. Answers a new surface with one reference that the caller takes over, or null
@@ -994,6 +1011,54 @@ impl RasterHost {
                 ak::Span::new(image_frame_ids),
             )
         }
+    }
+
+    /// Draws a PDF document of a staged rasterization, with a page on paper of each of the sizes, in points, that
+    /// `paint_page` paints through a painter, given the index of the page, and drops what was staged. Answers the bytes
+    /// of the document, if it could be made.
+    pub fn rasterize_staged_to_pdf(
+        &self,
+        client: u64,
+        token: u64,
+        paper_sizes: &[FloatSize],
+        mut paint_page: impl FnMut(usize, &mut FfiRasterPainter),
+    ) -> Option<Vec<u8>> {
+        for (index, paper_size) in paper_sizes.iter().enumerate() {
+            let mut painter = std::mem::MaybeUninit::<FfiRasterPainter>::uninit();
+            // SAFETY: The host outlives this, and writes the painter where it answers true.
+            let began = unsafe {
+                (self.0.begin_staged_pdf_page)(
+                    self.host(),
+                    client,
+                    token,
+                    paper_size.width,
+                    paper_size.height,
+                    painter.as_mut_ptr(),
+                )
+            };
+            if !began {
+                self.discard_staged_rasterization(client, token);
+                return None;
+            }
+            // SAFETY: The host wrote the painter.
+            paint_page(index, unsafe { painter.assume_init_mut() });
+            // SAFETY: The host outlives this.
+            unsafe { (self.0.end_staged_pdf_page)(self.host(), client, token) };
+        }
+
+        unsafe extern "C" fn receive(receiver: *mut c_void, bytes: *const u8, size: usize) {
+            if size == 0 {
+                return;
+            }
+            // SAFETY: The receiver is the vector below, and the host gives bytes that are live for the call.
+            unsafe { (*receiver.cast::<Vec<u8>>()).extend_from_slice(std::slice::from_raw_parts(bytes, size)) };
+        }
+        let mut document = Vec::new();
+        // SAFETY: The host outlives this, and calls the receiver only during the call.
+        let finished = unsafe {
+            (self.0.finish_staged_pdf_document)(self.host(), client, token, (&raw mut document).cast(), receive)
+        };
+        finished.then_some(document)
     }
 
     /// Drops what the client staged under the token, without painting it.

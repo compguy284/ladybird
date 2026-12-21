@@ -86,11 +86,15 @@ endpoint CompositorWebContentServer
     [RustReceiver, RustSender] get_placeholder_canvas_pixels(Compositing::CanvasId canvas_id, Gfx::IntRect rect, Core::AnonymousBuffer pixels) => (Gfx::IntSize size, bool origin_clean)
 
     // A display list is rasterized with the fonts and the registered image frames staged for it under a token that the
-    // next rasterize_display_list, rasterize_display_list_without_reply or create_snapshot names. The first two rasterize
-    // it into the target bitmap. The bitmap holds the raster for every message that comes after them. Given
-    // `printed_page`, rasterize_display_list rasterizes the page of a document laid out for printing that it describes.
+    // next rasterize_display_list, rasterize_display_list_without_reply, rasterize_printed_pages_to_pdf or create_snapshot
+    // names. The first two rasterize it into the target bitmap, which the others are staged without. The bitmap holds the
+    // raster for every message that comes after them. Given `printed_page`, rasterize_display_list rasterizes the page of
+    // a document laid out for printing that it describes.
     stage_rasterization(u64 token, Vector<Compositing::DisplayListFontDescription> fonts, Vector<Compositing::ImageFrameResourceId> image_frame_ids, Optional<Gfx::ShareableBitmap> target_bitmap) =|
     [RustReceiver, RustSender] rasterize_display_list(u64 token, Compositing::DisplayList display_list, Compositing::VisualContextTree visual_context_tree, Vector<Gfx::FloatPoint> scroll_offsets, Optional<Compositing::PrintedPage> printed_page) => (bool success)
+    // Draws the pages, which draw what the display list draws, into a PDF document of them in order, with the fonts and
+    // the registered image frames staged under the token. Gives nothing if the document cannot be made.
+    [RustReceiver, RustSender] rasterize_printed_pages_to_pdf(u64 token, Compositing::DisplayList display_list, Compositing::VisualContextTree visual_context_tree, Vector<Compositing::PrintedPdfPage> pages) => (Optional<Core::AnonymousBuffer> pdf)
     [RustReceiver, RustSender] rasterize_display_list_without_reply(u64 token, Compositing::DisplayList display_list, Compositing::VisualContextTree visual_context_tree, Vector<Gfx::FloatPoint> scroll_offsets) =|
     // The compositor rasterizes the display list into a snapshot of the size as this message arrives, and keeps it until
     // release_snapshot names the token. Given `inside_context`, only what the list draws inside that context is

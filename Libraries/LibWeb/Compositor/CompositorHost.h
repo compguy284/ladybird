@@ -41,6 +41,7 @@ namespace Web::Layout::RustFFI {
 struct DocumentHost;
 struct FfiImageRasterization;
 struct FfiPrintedPageRaster;
+struct FfiPrintedPdfPage;
 struct PrintedDocument;
 struct FfiRecordingInputs;
 struct FfiRecordingPublishCallbacks;
@@ -153,6 +154,9 @@ public:
     // Has the compositor rasterize the page of the printed document into `target`, a bitmap as rasterize_image() takes,
     // as big as the page at the scale of the raster, and waits for it to.
     bool rasterize_printed_page(Layout::RustFFI::PrintedDocument const&, Layout::RustFFI::FfiPrintedPageRaster const&, NonnullRefPtr<Gfx::Bitmap> target) const;
+    // Has the compositor draw the pages of the printed document into a PDF document, and waits for it to. Returns none
+    // if it makes none.
+    Optional<ByteBuffer> print_to_pdf(Layout::RustFFI::PrintedDocument const&, ReadonlySpan<Layout::RustFFI::FfiPrintedPdfPage>) const;
     // Has the compositor draw the recording the document of the host took in last into the target, a bitmap as
     // rasterize_image() takes, the size of the document's viewport. Does not wait for it: the target holds the raster
     // for what is sent to the compositor after this. Returns false if nothing will be drawn.
