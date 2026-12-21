@@ -228,6 +228,7 @@ private:
     virtual void view_request_print(u64 view_id) override;
     virtual void view_print_session_update(u64 view_id, u64 generation, Vector<Gfx::FloatSize> page_sizes) override;
     virtual void view_printed_page_render(u64 view_id, u64 generation, u64 page_index, Optional<Gfx::ShareableBitmap> bitmap) override;
+    virtual void view_print_session_pdf(u64 view_id, u64 generation, Optional<Core::AnonymousBuffer> pdf) override;
     virtual void view_request_confirm(u64 view_id, Utf16String message, IPC::Reply<bool> reply) override;
     virtual void view_request_prompt(u64 view_id, Utf16String message, Utf16String default_value, IPC::Reply<Optional<Utf16String>> reply) override;
     virtual void view_request_authentication(u64 view_id, URL::URL url, bool navigates_top_level_traversable, IPC::Reply<Optional<Utf16String>, Utf16String> reply) override;

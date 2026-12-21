@@ -3958,6 +3958,12 @@ void ViewImplementation::render_printed_page(u64 generation, size_t page_index, 
         m_print_session_page->async_render_printed_page(generation, page_index, pixels_per_css_pixel);
 }
 
+void ViewImplementation::print_session_to_pdf(u64 generation, Vector<u64> const& page_indices)
+{
+    if (m_print_session_page)
+        m_print_session_page->async_print_session_to_pdf(generation, page_indices);
+}
+
 void ViewImplementation::end_print_session()
 {
     if (auto print_session_page = move(m_print_session_page))
@@ -3986,6 +3992,12 @@ void ViewImplementation::did_render_printed_page(Badge<WebContentPage>, WebConte
 {
     if (m_print_session_page.ptr() == &page && on_printed_page_render)
         on_printed_page_render(generation, page_index, move(bitmap));
+}
+
+void ViewImplementation::did_print_session_to_pdf(Badge<WebContentPage>, WebContentPage& page, u64 generation, Optional<Core::AnonymousBuffer> const& pdf)
+{
+    if (m_print_session_page.ptr() == &page && on_print_session_pdf)
+        on_print_session_pdf(generation, pdf);
 }
 
 void ViewImplementation::did_request_color_picker(Badge<WebContentPage>, WebContentPage& requesting_page, Color current_color)

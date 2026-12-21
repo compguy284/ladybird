@@ -6,7 +6,9 @@
 
 #pragma once
 
+#include <AK/ByteBuffer.h>
 #include <AK/Noncopyable.h>
+#include <AK/Optional.h>
 #include <AK/RefPtr.h>
 #include <AK/Vector.h>
 #include <LibGfx/Forward.h>
@@ -37,6 +39,10 @@ public:
     // Draws the page at the index of the document as the settings of the generation lay it out, at the pixels per CSS
     // pixel given. Returns null for settings that newer ones replaced, or a page that is not there.
     RefPtr<Gfx::Bitmap> render_page(u64 generation, size_t index, double pixels_per_css_pixel);
+
+    // Prints the pages at the indices, in their order, into a PDF document, as the settings of the generation lay the
+    // document out. Returns nothing for settings that newer ones replaced, or a page that is not there.
+    Optional<ByteBuffer> print_to_pdf(u64 generation, ReadonlySpan<size_t> page_indices);
 
 private:
     Page& m_page;

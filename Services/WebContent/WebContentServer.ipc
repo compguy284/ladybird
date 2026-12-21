@@ -341,6 +341,9 @@ endpoint WebContentServer routed by Web::PageId page_id
     // Draws a page of the document as the settings of the generation lay it out, and answers with
     // did_render_printed_page().
     render_printed_page(Web::PageId page_id, u64 generation, u64 page_index, double pixels_per_css_pixel) =|
+    // Prints the pages at the indices, in their order, into a PDF document, as the settings of the generation lay the
+    // document out, and answers with did_print_session_to_pdf().
+    print_session_to_pdf(Web::PageId page_id, u64 generation, Vector<u64> page_indices) =|
     // Lets the page go on, whether or not the user printed the document.
     end_print_session(Web::PageId page_id) =|
 

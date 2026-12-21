@@ -478,6 +478,11 @@ void View::forward_callbacks_to_ui(bool is_tab)
             ui->send<Messages::HubClient::ViewPrintedPageRender>(view_id(), generation, static_cast<u64>(page_index), move(shareable_bitmap));
         }
     };
+
+    on_print_session_pdf = [this](u64 generation, auto const& pdf) {
+        if (auto* ui = ConnectionFromUI::the())
+            ui->send<Messages::HubClient::ViewPrintSessionPdf>(view_id(), generation, pdf);
+    };
     on_request_confirm = [this](auto const& message) {
         m_dialog_replies.cancel_all();
         if (auto* ui = ConnectionFromUI::the()) {

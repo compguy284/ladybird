@@ -624,12 +624,15 @@ public:
     // on_print_session_update and on_printed_page_render are given back.
     void update_print_session(u64 generation, Web::PrintSettings const&);
     void render_printed_page(u64 generation, size_t page_index, double pixels_per_css_pixel);
+    // Prints the pages at the indices into a PDF document, which on_print_session_pdf is given.
+    void print_session_to_pdf(u64 generation, Vector<u64> const& page_indices);
     // Lets the page go on, whether or not the user printed the document.
     void end_print_session();
 
     void did_request_print(Badge<WebContentPage>, WebContentPage&);
     void did_update_print_session(Badge<WebContentPage>, WebContentPage&, u64 generation, Vector<Gfx::FloatSize> page_sizes);
     void did_render_printed_page(Badge<WebContentPage>, WebContentPage&, u64 generation, size_t page_index, RefPtr<Gfx::Bitmap const>);
+    void did_print_session_to_pdf(Badge<WebContentPage>, WebContentPage&, u64 generation, Optional<Core::AnonymousBuffer> const&);
     void before_unload_closed(bool accepted);
     void confirm_closed(bool accepted);
     void prompt_closed(Optional<Utf16String> const& response);
@@ -834,6 +837,9 @@ public:
     Function<void(u64 generation, Vector<Gfx::FloatSize> const& page_sizes)> on_print_session_update;
     // A page drawn, or null for settings that newer ones replaced, or a page that is not there.
     Function<void(u64 generation, size_t page_index, RefPtr<Gfx::Bitmap const>)> on_printed_page_render;
+    // A PDF document of the pages asked for, or nothing for settings that newer ones replaced, or pages that are not
+    // there.
+    Function<void(u64 generation, Optional<Core::AnonymousBuffer> const&)> on_print_session_pdf;
     Function<void(String const& source, Function<void(bool)> on_complete)> on_request_before_unload;
     Function<void(Utf16String const& message)> on_request_confirm;
     Function<void(Utf16String const& message, Utf16String const& default_)> on_request_prompt;

@@ -61,4 +61,14 @@ RefPtr<Gfx::Bitmap> PrintSession::render_page(u64 generation, size_t index, doub
     return bitmap;
 }
 
+Optional<ByteBuffer> PrintSession::print_to_pdf(u64 generation, ReadonlySpan<size_t> page_indices)
+{
+    if (generation != m_generation || !m_document)
+        return {};
+    auto pdf = m_document->print_to_pdf(page_indices);
+    if (pdf.has_value())
+        m_page.note_print_session_event_for_testing(MUST(String::formatted("print {}: {} page{} to PDF", generation, page_indices.size(), page_indices.size() == 1 ? "" : "s")));
+    return pdf;
+}
+
 }

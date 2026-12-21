@@ -4,6 +4,7 @@ begin
 update 1: 1 page 816x1056
 update 2: 3 pages 400x300 400x300 400x300
 render 2: page 2 at 2, 800x600
+print 2: 2 pages to PDF
 end
 As the user asks to print:
 beginPrintSession() returned, beforeprint, afterprint
@@ -11,6 +12,7 @@ begin
 update 1: 1 page 816x1056
 update 2: 3 pages 400x300 400x300 400x300
 render 2: page 2 at 2, 800x600
+print 2: 2 pages to PDF
 end
 Nested document:
 beforeprint in frame, afterprint in frame

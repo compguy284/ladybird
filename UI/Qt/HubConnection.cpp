@@ -1220,6 +1220,12 @@ void HubConnection::view_printed_page_render(u64 view_id, u64 generation, u64 pa
     view->on_printed_page_render(generation, page_index, move(page_bitmap));
 }
 
+void HubConnection::view_print_session_pdf(u64 view_id, u64 generation, Optional<Core::AnonymousBuffer> pdf)
+{
+    if (auto* view = RemoteView::find(view_id); view && view->on_print_session_pdf)
+        view->on_print_session_pdf(generation, pdf);
+}
+
 void HubConnection::view_request_alert(u64 view_id, Utf16String message, IPC::Reply<> reply)
 {
     withdraw_when_cancelled(reply, view_id, &RemoteView::on_withdraw_dialog);

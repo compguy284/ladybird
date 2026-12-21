@@ -541,6 +541,7 @@ impl Handler for Rc<Service> {
         view_begin_print_session => ViewBeginPrintSession,
         view_update_print_session => ViewUpdatePrintSession,
         view_render_printed_page => ViewRenderPrintedPage,
+        view_print_session_to_pdf => ViewPrintSessionToPdf,
         view_end_print_session => ViewEndPrintSession,
         view_decline_discard => ViewDeclineDiscard,
         view_unload_by_user => ViewUnloadByUser,

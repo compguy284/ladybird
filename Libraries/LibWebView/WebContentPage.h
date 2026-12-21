@@ -481,6 +481,7 @@ private:
     virtual void did_request_print() override;
     virtual void did_update_print_session(u64 generation, Vector<Gfx::FloatSize> page_sizes) override;
     virtual void did_render_printed_page(u64 generation, u64 page_index, Optional<Gfx::ShareableBitmap> bitmap) override;
+    virtual void did_print_session_to_pdf(u64 generation, Optional<Core::AnonymousBuffer> pdf) override;
     virtual void did_request_before_unload(Web::HTML::CrossProcessId check_id, String source, IPC::Reply<bool>) override;
     virtual void did_request_confirm(Utf16String message, IPC::Reply<bool>) override;
     virtual void did_request_prompt(Utf16String message, Utf16String default_, IPC::Reply<Optional<Utf16String>>) override;

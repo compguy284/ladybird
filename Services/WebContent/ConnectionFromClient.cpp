@@ -3947,6 +3947,30 @@ void ConnectionFromClient::render_printed_page(Web::PageId page_id, u64 generati
     async_did_render_printed_page(page_id, generation, page_index, move(bitmap));
 }
 
+void ConnectionFromClient::print_session_to_pdf(Web::PageId page_id, u64 generation, Vector<u64> page_indices)
+{
+    auto page = this->page(page_id);
+    if (!page.has_value())
+        return;
+    auto* print_session = page->page().print_session();
+    if (!print_session)
+        return;
+
+    Vector<size_t> indices;
+    indices.ensure_capacity(page_indices.size());
+    for (auto index : page_indices)
+        indices.unchecked_append(index);
+
+    Optional<Core::AnonymousBuffer> pdf;
+    if (auto bytes = print_session->print_to_pdf(generation, indices); bytes.has_value()) {
+        if (auto buffer = Core::AnonymousBuffer::create_with_size(bytes->size()); !buffer.is_error()) {
+            bytes->span().copy_to(Bytes { buffer.value().data<u8>(), buffer.value().size() });
+            pdf = buffer.release_value();
+        }
+    }
+    async_did_print_session_to_pdf(page_id, generation, move(pdf));
+}
+
 void ConnectionFromClient::end_print_session(Web::PageId page_id)
 {
     if (auto page = this->page(page_id); page.has_value())

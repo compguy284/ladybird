@@ -587,6 +587,7 @@ endpoint HubClient
     view_request_print(u64 view_id) =|
     view_print_session_update(u64 view_id, u64 generation, Vector<Gfx::FloatSize> page_sizes) =|
     view_printed_page_render(u64 view_id, u64 generation, u64 page_index, Optional<Gfx::ShareableBitmap> bitmap) =|
+    view_print_session_pdf(u64 view_id, u64 generation, Optional<Core::AnonymousBuffer> pdf) =|
     view_request_confirm(u64 view_id, Utf16String message) => async (bool accepted)
     view_request_prompt(u64 view_id, Utf16String message, Utf16String default_value) => async (Optional<Utf16String> response)
     view_request_set_prompt_text(u64 view_id, Utf16String message) =|

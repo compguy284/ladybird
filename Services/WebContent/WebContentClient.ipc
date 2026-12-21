@@ -148,6 +148,8 @@ endpoint WebContentClient routed by Web::PageId page_id
     did_update_print_session(Web::PageId page_id, u64 generation, Vector<Gfx::FloatSize> page_sizes) =|
     // The page drawn, or nothing for settings that newer ones replaced, or a page that is not there.
     did_render_printed_page(Web::PageId page_id, u64 generation, u64 page_index, Optional<Gfx::ShareableBitmap> bitmap) =|
+    // The PDF document, or nothing for settings that newer ones replaced, or pages that are not there.
+    did_print_session_to_pdf(Web::PageId page_id, u64 generation, Optional<Core::AnonymousBuffer> pdf) =|
     did_request_before_unload(Web::PageId page_id, Web::HTML::CrossProcessId check_id, String source) => async (bool accepted)
     did_request_confirm(Web::PageId page_id, Utf16String message) => async (bool accepted)
     did_request_prompt(Web::PageId page_id, Utf16String message, Utf16String default_) => async (Optional<Utf16String> response)

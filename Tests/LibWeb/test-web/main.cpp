@@ -1209,7 +1209,7 @@ static void set_ui_callbacks_for_tests(TestWebView& view, TestRunContext& contex
         view.alert_closed();
     };
 
-    // For tests, go through a print session as a user who changes the paper once would, then print nothing. The page
+    // For tests, go through a print session as a user who changes the paper once would, then print two pages. The page
     // notes what it was asked, which tests read with internals.takePrintSessionEvents().
     view.on_request_print = [&view] {
         view.update_print_session(1, {});
@@ -1229,6 +1229,14 @@ static void set_ui_callbacks_for_tests(TestWebView& view, TestRunContext& contex
     };
 
     view.on_printed_page_render = [&view](u64 generation, auto, auto) {
+        if (generation != 2)
+            return;
+        // NB: The settings of the first generation were replaced, so nothing is printed for them.
+        view.print_session_to_pdf(1, { 0 });
+        view.print_session_to_pdf(2, { 2, 0 });
+    };
+
+    view.on_print_session_pdf = [&view](u64 generation, auto const&) {
         if (generation == 2)
             view.end_print_session();
     };

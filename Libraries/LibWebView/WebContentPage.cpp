@@ -4874,6 +4874,11 @@ void WebContentPage::did_render_printed_page(u64 generation, u64 page_index, Opt
     view().did_render_printed_page({}, *this, generation, page_index, move(page_bitmap));
 }
 
+void WebContentPage::did_print_session_to_pdf(u64 generation, Optional<Core::AnonymousBuffer> pdf)
+{
+    view().did_print_session_to_pdf({}, *this, generation, pdf);
+}
+
 static HashTable<String>& origins_with_before_unload_prompts_for_testing()
 {
     static NeverDestroyed<HashTable<String>> origins;
