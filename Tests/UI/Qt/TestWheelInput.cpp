@@ -45,13 +45,19 @@ TEST_CASE(shift_turns_a_vertical_wheel_step_sideways)
     // macOS has already turned the step sideways, if it was going to.
     EXPECT(down.delta.y() > 0);
     EXPECT_EQ(down.delta.x(), 0);
+    EXPECT(!down.turned_sideways_for_shift);
 #else
     EXPECT(down.delta.x() > 0);
     EXPECT(down.tick_120ths.x() > 0);
     EXPECT_EQ(down.delta.y(), 0);
+    EXPECT(down.turned_sideways_for_shift);
 #endif
     EXPECT(tilted_right.delta.x() > 0);
     EXPECT_EQ(tilted_right.delta.y(), 0);
+    EXPECT(!tilted_right.turned_sideways_for_shift);
+
+    auto unshifted_down = delta_of_wheel_step({ 0, -120 });
+    EXPECT(!unshifted_down.turned_sideways_for_shift);
 }
 
 TEST_CASE(alt_leaves_a_wheel_step_on_its_axis)

@@ -713,6 +713,7 @@ unsafe extern "C" {
         ticks_x: Option<&f64>,
         ticks_y: Option<&f64>,
         modifiers: u16,
+        turned_sideways_for_shift: bool,
         promise: *mut c_void,
     );
     fn web_internals_wheel(
@@ -4898,6 +4899,7 @@ impl Internals {
         scroll_gesture_phase: ScrollGesturePhase,
         ticks: WheelTicks,
         modifiers: u16,
+        turned_sideways_for_shift: bool,
     ) -> WebIdlResult<()> {
         let promise = promise.raw();
         // SAFETY: The window and the promise are live.
@@ -4913,6 +4915,7 @@ impl Internals {
                 ticks.x.as_ref(),
                 ticks.y.as_ref(),
                 modifiers,
+                turned_sideways_for_shift,
                 promise.as_ptr().cast(),
             );
         }

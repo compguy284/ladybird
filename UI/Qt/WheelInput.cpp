@@ -134,6 +134,7 @@ WheelDelta wheel_delta_from_qt_event(QWheelEvent const& wheel_event)
 #    endif
     // macOS turns a vertical wheel sideways while Shift is held, before Qt sees it. Other platforms leave that to us.
     if (wheel_event.modifiers().testFlag(Qt::ShiftModifier) && wheel_delta.delta.x() == 0) {
+        wheel_delta.turned_sideways_for_shift = wheel_delta.delta.y() != 0;
         wheel_delta.delta = wheel_delta.delta.transposed();
         wheel_delta.tick_120ths = wheel_delta.tick_120ths.transposed();
     }

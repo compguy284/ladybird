@@ -85,6 +85,9 @@ struct WheelInput {
     double delta_y;
     double tick_120ths_x;
     double tick_120ths_y;
+    // Set when the frontend turned a vertical wheel step sideways because Shift was held. Every scrolling path uses
+    // the turned deltas, but the page's wheel event gets them as the wheel turned.
+    bool turned_sideways_for_shift;
 };
 
 struct HoverUpdate {

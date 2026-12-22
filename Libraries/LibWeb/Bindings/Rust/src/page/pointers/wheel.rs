@@ -37,6 +37,9 @@ pub(crate) struct WheelInput {
     delta_y: f64,
     tick_120ths_x: f64,
     tick_120ths_y: f64,
+    /// Set when the frontend turned a vertical wheel step sideways because Shift was held. Every scrolling path uses
+    /// the turned deltas, but the page's wheel event gets them as the wheel turned.
+    turned_sideways_for_shift: bool,
 }
 
 impl Pointers {
@@ -65,12 +68,20 @@ impl Pointers {
         let position = CssPixelPoint::from(input.position);
         let viewport_position = pointer_input::map_to_layout_viewport(cx, document.cell(), position);
         let coordinates = coordinates_at(vm, document, position, viewport_position, Some(slot));
+        // INTEROP: Blink on Linux and Windows, and Gecko, scroll sideways for a vertical wheel turned with Shift held,
+        //          but give the page the wheel event as the wheel turned. Pages such as Google Sheets rely on this,
+        //          and turn the event's deltas sideways themselves when shiftKey is set.
+        let (deltas, ticks) = if input.turned_sideways_for_shift {
+            ((input.delta_y, input.delta_x), (input.tick_120ths_y, input.tick_120ths_x))
+        } else {
+            ((input.delta_x, input.delta_y), (input.tick_120ths_x, input.tick_120ths_y))
+        };
         let event = create_platform_wheel_event(
             vm,
             document,
             &coordinates.input(input.screen_position, input.button, input.buttons, input.modifiers),
-            (input.delta_x, input.delta_y),
-            (input.tick_120ths_x, input.tick_120ths_y),
+            deltas,
+            ticks,
             input.is_cancelable,
         );
         if dispatch(target, &event) {

@@ -18,6 +18,8 @@ struct WheelDelta {
     QPointF delta;
     QPointF tick_120ths;
     Web::WheelDeltaPrecision precision { Web::WheelDeltaPrecision::Discrete };
+    // Shift turned a vertical step sideways, see Web::MouseEvent::wheel_turned_sideways_for_shift.
+    bool turned_sideways_for_shift { false };
 };
 
 // How far a wheel event scrolls the page, in the page's directions: Positive values scroll right and down. Shift turns

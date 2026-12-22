@@ -206,6 +206,10 @@ struct WEBCOMMON_API MouseEvent {
     // release of a button, which the page still hears of.
     Optional<Gfx::FloatPoint> locked_pointer_movement {};
     bool ends_middle_button_scroll { false };
+    // The frontend turned this vertical wheel step sideways because Shift was held, so the wheel deltas above scroll
+    // sideways. The page's wheel event still reports the step along the axis the wheel turned, as other engines report
+    // it.
+    bool wheel_turned_sideways_for_shift { false };
 };
 
 struct WEBCOMMON_API PinchEvent {

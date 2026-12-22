@@ -857,7 +857,7 @@ static void mouse_event_through_ui_process(HTML::Window& window, Bindings::Mouse
     send_mouse_events_through_ui_process(window, move(events), promise);
 }
 
-static void wheel_through_ui_process(HTML::Window& window, double x, double y, double delta_x, double delta_y, bool precise, Bindings::ScrollGesturePhase phase, Optional<double> ticks_x, Optional<double> ticks_y, WebIDL::UnsignedShort modifiers, GC::Ref<WebIDL::Promise> promise)
+static void wheel_through_ui_process(HTML::Window& window, double x, double y, double delta_x, double delta_y, bool precise, Bindings::ScrollGesturePhase phase, Optional<double> ticks_x, Optional<double> ticks_y, WebIDL::UnsignedShort modifiers, bool turned_sideways_for_shift, GC::Ref<WebIDL::Promise> promise)
 {
     auto event = mouse_event_through_ui_process_at(window, Web::MouseEvent::Type::MouseWheel, x, y);
     event.modifiers = static_cast<Web::UIEvents::KeyModifier>(modifiers);
@@ -867,6 +867,7 @@ static void wheel_through_ui_process(HTML::Window& window, double x, double y, d
     event.wheel_tick_120ths_x = wheel_tick_120ths_from(ticks_x, delta_x, event.wheel_delta_precision);
     event.wheel_tick_120ths_y = wheel_tick_120ths_from(ticks_y, delta_y, event.wheel_delta_precision);
     event.scroll_gesture_phase = scroll_gesture_phase_from(phase);
+    event.wheel_turned_sideways_for_shift = turned_sideways_for_shift;
     Vector<Web::MouseEvent> events;
     events.append(move(event));
     send_mouse_events_through_ui_process(window, move(events), promise);
@@ -3676,7 +3677,7 @@ void web_internals_mouse_event_through_ui_process(HTML::Window&, Bindings::Mouse
 GC::Cell* web_internals_perform_actions(HTML::Window&, GC::ForeignCell& internals, FlatPtr actions, WebIDL::Promise&);
 FlatPtr web_internals_web_element_reference(HTML::Window&, GC::Cell& element);
 GC::Cell* web_internals_release_actions(HTML::Window&, GC::ForeignCell& internals, WebIDL::Promise&);
-void web_internals_wheel_through_ui_process(HTML::Window&, double x, double y, double delta_x, double delta_y, bool precise, Bindings::ScrollGesturePhase scroll_gesture_phase, double const* ticks_x, double const* ticks_y, WebIDL::UnsignedShort modifiers, WebIDL::Promise& promise);
+void web_internals_wheel_through_ui_process(HTML::Window&, double x, double y, double delta_x, double delta_y, bool precise, Bindings::ScrollGesturePhase scroll_gesture_phase, double const* ticks_x, double const* ticks_y, WebIDL::UnsignedShort modifiers, bool turned_sideways_for_shift, WebIDL::Promise& promise);
 void web_internals_wheel(HTML::Window&, double x, double y, double delta_x, double delta_y, bool precise, Bindings::ScrollGesturePhase scroll_gesture_phase, double const* ticks_x, double const* ticks_y, WebIDL::Promise& promise);
 void web_internals_deliver_audio_frames(MediaCapture::MediaStreamTrack& track, u32 sample_rate, ReadonlySpan<float> samples, u32 channels);
 void web_internals_deliver_audio_frames_while_main_thread_is_blocked(MediaCapture::MediaStreamTrack& track, u32 sample_rate, ReadonlySpan<float> samples, u32 channels);
@@ -4759,9 +4760,9 @@ GC::Cell* web_internals_release_actions(HTML::Window& window, GC::ForeignCell& i
     return release_actions(window, internals, promise).ptr();
 }
 
-void web_internals_wheel_through_ui_process(HTML::Window& window, double x, double y, double delta_x, double delta_y, bool precise, Bindings::ScrollGesturePhase scroll_gesture_phase, double const* ticks_x, double const* ticks_y, WebIDL::UnsignedShort modifiers, WebIDL::Promise& promise)
+void web_internals_wheel_through_ui_process(HTML::Window& window, double x, double y, double delta_x, double delta_y, bool precise, Bindings::ScrollGesturePhase scroll_gesture_phase, double const* ticks_x, double const* ticks_y, WebIDL::UnsignedShort modifiers, bool turned_sideways_for_shift, WebIDL::Promise& promise)
 {
-    wheel_through_ui_process(window, x, y, delta_x, delta_y, precise, scroll_gesture_phase, optional_double(ticks_x), optional_double(ticks_y), modifiers, promise);
+    wheel_through_ui_process(window, x, y, delta_x, delta_y, precise, scroll_gesture_phase, optional_double(ticks_x), optional_double(ticks_y), modifiers, turned_sideways_for_shift, promise);
 }
 
 void web_internals_wheel(HTML::Window& window, double x, double y, double delta_x, double delta_y, bool precise, Bindings::ScrollGesturePhase scroll_gesture_phase, double const* ticks_x, double const* ticks_y, WebIDL::Promise& promise)

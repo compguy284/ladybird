@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    body { margin: 0; }
+    .box { width: 200px; height: 200px; overflow: auto; }
+    .content { width: 2000px; height: 2000px; }
+</style>
+<div id="blocking" class="box"><div class="content"></div></div>
+<div id="passive" class="box"><div class="content"></div></div>
+<script>
+    function describe(event) {
+        return `deltaX=${event.deltaX} deltaY=${event.deltaY} wheelDeltaX=${event.wheelDeltaX} wheelDeltaY=${event.wheelDeltaY} shiftKey=${event.shiftKey}`;
+    }
+
+    asyncTest(async done => {
+        const blocking = document.getElementById("blocking");
+        const passive = document.getElementById("passive");
+        blocking.addEventListener("wheel", event => println(`blocking wheel: ${describe(event)}`));
+        passive.addEventListener("wheel", event => println(`passive wheel: ${describe(event)}`), { passive: true });
+        await animationFrame();
+        await animationFrame();
+
+        // A vertical wheel step that the frontend turned sideways for Shift scrolls sideways, but the page sees the
+        // wheel turn vertically.
+        await internals.wheelThroughUIProcess(100, 100, 50, 0, true, "none", {}, internals.MOD_SHIFT, true);
+        await animationFrame();
+        await animationFrame();
+        println(`blocking: scrollLeft=${blocking.scrollLeft} scrollTop=${blocking.scrollTop}`);
+
+        await internals.wheelThroughUIProcess(100, 300, 50, 0, true, "none", {}, internals.MOD_SHIFT, true);
+        await animationFrame();
+        await animationFrame();
+        println(`passive: scrollLeft=${passive.scrollLeft} scrollTop=${passive.scrollTop}`);
+
+        // A step the frontend did not turn, such as one of a tilted wheel, reaches the page as it is.
+        await internals.wheelThroughUIProcess(100, 100, 50, 0, true, "none", {}, internals.MOD_SHIFT);
+        await animationFrame();
+        await animationFrame();
+        println(`blocking: scrollLeft=${blocking.scrollLeft} scrollTop=${blocking.scrollTop}`);
+        done();
+    });
+</script>
