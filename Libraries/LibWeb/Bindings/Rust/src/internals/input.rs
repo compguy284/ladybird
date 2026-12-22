@@ -612,15 +612,19 @@ impl Internals {
         scroll_gesture_phase: ScrollGesturePhase,
         ticks: WheelTicks,
         modifiers: u16,
+        turned_sideways_for_shift: bool,
     ) -> WebIdlResult<()> {
-        let input = wheel_input(
-            (x, y),
-            (delta_x, delta_y),
-            precise,
-            scroll_gesture_phase,
-            ticks,
-            modifiers,
-        );
+        let input = PointerInput {
+            wheel_turned_sideways_for_shift: turned_sideways_for_shift,
+            ..wheel_input(
+                (x, y),
+                (delta_x, delta_y),
+                precise,
+                scroll_gesture_phase,
+                ticks,
+                modifiers,
+            )
+        };
         self.send_through_ui_process(cx, promise, [input])
     }
 

@@ -202,6 +202,7 @@ fn mouse_reports_become_events_of_the_page() {
         modifiers: Modifiers::NONE,
         click_count,
         wheel_lines: Point::default(),
+        wheel_turned_sideways_for_shift: false,
     };
     assert_eq!(
         actions_after(
@@ -215,17 +216,20 @@ fn mouse_reports_become_events_of_the_page() {
         ]
     );
 
-    // Shift turns the wheel sideways.
-    for (input, wheel_lines) in [
-        ("\x1b[<65;10;20M", Point { x: 0, y: 1 }),
-        ("\x1b[<69;10;20M", Point { x: 1, y: 0 }),
-        ("\x1b[<66;10;20M", Point { x: -1, y: 0 }),
+    // Shift turns the wheel sideways, and marks the event so that the page gets it as the wheel turned.
+    for (input, wheel_lines, turned_sideways_for_shift) in [
+        ("\x1b[<65;10;20M", Point { x: 0, y: 1 }, false),
+        ("\x1b[<69;10;20M", Point { x: 1, y: 0 }, true),
+        ("\x1b[<66;10;20M", Point { x: -1, y: 0 }, false),
     ] {
         let actions = actions_after(&mut terminal, input);
         let [Action::SendMouseEvent(event)] = actions[..] else {
             panic!("{actions:?}");
         };
-        assert_eq!((event.kind, event.wheel_lines), (MouseEventKind::Wheel, wheel_lines));
+        assert_eq!(
+            (event.kind, event.wheel_lines, event.wheel_turned_sideways_for_shift),
+            (MouseEventKind::Wheel, wheel_lines, turned_sideways_for_shift)
+        );
     }
 }
 

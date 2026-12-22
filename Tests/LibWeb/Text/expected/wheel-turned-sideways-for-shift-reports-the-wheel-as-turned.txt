@@ -1,0 +1,6 @@
+blocking wheel: deltaX=0 deltaY=50 wheelDeltaX=0 wheelDeltaY=-150 shiftKey=true
+blocking: scrollLeft=50 scrollTop=0
+passive wheel: deltaX=0 deltaY=50 wheelDeltaX=0 wheelDeltaY=-150 shiftKey=true
+passive: scrollLeft=50 scrollTop=0
+blocking wheel: deltaX=50 deltaY=0 wheelDeltaX=-150 wheelDeltaY=0 shiftKey=true
+blocking: scrollLeft=100 scrollTop=0

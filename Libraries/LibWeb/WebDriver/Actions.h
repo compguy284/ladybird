@@ -37,6 +37,7 @@ struct PointerInput {
     WheelDeltaPrecision wheel_delta_precision;
     ScrollGesturePhase scroll_gesture_phase;
     bool is_in_viewport_of_document;
+    bool wheel_turned_sideways_for_shift;
 };
 
 // The input of a key, as KeyInput in Bindings/Rust/src/webdriver/action_dispatch.rs lays it out.

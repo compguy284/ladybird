@@ -82,6 +82,8 @@ pub(crate) struct PointerInput<'a> {
     pub(crate) scroll_gesture_phase: ScrollGesturePhase,
     /// Whether the position is one in the viewport of the document, rather than in that of the local root.
     pub(crate) is_in_viewport_of_document: bool,
+    /// Set when the input stands for a vertical wheel step that the frontend turned sideways because Shift was held.
+    pub(crate) wheel_turned_sideways_for_shift: bool,
 }
 
 impl PointerInput<'_> {
@@ -102,6 +104,7 @@ impl PointerInput<'_> {
             wheel_delta_precision: WheelDeltaPrecision::Discrete,
             scroll_gesture_phase: ScrollGesturePhase::None,
             is_in_viewport_of_document: false,
+            wheel_turned_sideways_for_shift: false,
         }
     }
 

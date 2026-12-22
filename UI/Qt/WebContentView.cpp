@@ -3629,6 +3629,7 @@ void WebContentView::enqueue_native_event(Web::MouseEvent::Type type, QSinglePoi
     double wheel_tick_120ths_y = 0;
     auto wheel_delta_precision = Web::WheelDeltaPrecision::Discrete;
     auto scroll_gesture_phase = Web::ScrollGesturePhase::None;
+    bool wheel_turned_sideways_for_shift = false;
     OwnPtr<Web::BrowserInputData> browser_data;
 
     if (type == Web::MouseEvent::Type::MouseWheel) {
@@ -3639,6 +3640,7 @@ void WebContentView::enqueue_native_event(Web::MouseEvent::Type type, QSinglePoi
         wheel_tick_120ths_x = wheel_delta.tick_120ths.x();
         wheel_tick_120ths_y = wheel_delta.tick_120ths.y();
         wheel_delta_precision = wheel_delta.precision;
+        wheel_turned_sideways_for_shift = wheel_delta.turned_sideways_for_shift;
         scroll_gesture_phase = scroll_gesture_phase_the_platform_reports.value_or(scroll_gesture_phase_from_qt_event(wheel_event));
 #ifdef AK_OS_MACOS
         browser_data = make<ScrollGestureData>(appkit_scroll_gesture_of(wheel_event));
@@ -3648,6 +3650,7 @@ void WebContentView::enqueue_native_event(Web::MouseEvent::Type type, QSinglePoi
     }
 
     Web::MouseEvent mouse_event { type, position, screen_position.to_type<Web::DevicePixels>(), button, buttons, modifiers, wheel_delta_x, wheel_delta_y, wheel_tick_120ths_x, wheel_tick_120ths_y, wheel_delta_precision, scroll_gesture_phase, m_click_count, AK::move(browser_data) };
+    mouse_event.wheel_turned_sideways_for_shift = wheel_turned_sideways_for_shift;
     if (pointer_is_locked())
         enqueue_locked_pointer_event(AK::move(mouse_event), {});
     else

@@ -111,6 +111,7 @@ struct Web::MouseEvent {
     Optional<Gfx::FloatPoint> locked_pointer_movement;
     bool ends_middle_button_scroll;
     bool ui_took_over_scroll_gesture;
+    bool wheel_turned_sideways_for_shift;
 }
 
 [ExistingCpp]

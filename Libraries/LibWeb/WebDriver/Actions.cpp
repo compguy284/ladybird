@@ -59,6 +59,7 @@ MouseEvent mouse_event_from(DOM::Document& document, PointerInput const& input)
     event.wheel_tick_120ths_y = input.wheel_tick_120ths_y;
     event.wheel_delta_precision = input.wheel_delta_precision;
     event.scroll_gesture_phase = input.scroll_gesture_phase;
+    event.wheel_turned_sideways_for_shift = input.wheel_turned_sideways_for_shift;
     event.click_count = input.click_count;
     // NB: Native mouse input keeps the empty payload and avoids allocating per-action pointer data.
     if (input.properties.pointer_type != PointerType::Mouse)

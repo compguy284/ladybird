@@ -239,6 +239,7 @@ static Web::MouseEvent to_mouse_event(FFI::MouseEvent const& mouse)
         event.wheel_delta_precision = Web::WheelDeltaPrecision::Discrete;
         event.wheel_tick_120ths_x = Web::wheel_tick_120ths_from_pixel_delta(event.wheel_delta_x, event.wheel_delta_precision);
         event.wheel_tick_120ths_y = Web::wheel_tick_120ths_from_pixel_delta(event.wheel_delta_y, event.wheel_delta_precision);
+        event.wheel_turned_sideways_for_shift = mouse.wheel_turned_sideways_for_shift;
         break;
     }
     event.position = Gfx::IntPoint { mouse.position.x, mouse.position.y }.to_type<Web::DevicePixels>();

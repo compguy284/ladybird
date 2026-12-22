@@ -98,6 +98,8 @@ pub struct MouseEvent {
     pub click_count: i32,
     /// How many lines a wheel scrolls by on each axis.
     pub wheel_lines: Point,
+    /// Set when Shift turned a vertical wheel sideways, see Web::MouseEvent::wheel_turned_sideways_for_shift.
+    pub wheel_turned_sideways_for_shift: bool,
 }
 
 #[repr(C)]
@@ -397,6 +399,7 @@ impl Terminal {
             modifiers: report.modifiers,
             click_count: 0,
             wheel_lines: Point::default(),
+            wheel_turned_sideways_for_shift: false,
         };
 
         match report.action {
@@ -405,7 +408,9 @@ impl Terminal {
                     return;
                 }
                 event.kind = MouseEventKind::Wheel;
-                event.wheel_lines = if report.modifiers.has_any(Modifiers::SHIFT) && steps.x == 0 {
+                event.wheel_turned_sideways_for_shift =
+                    report.modifiers.has_any(Modifiers::SHIFT) && steps.x == 0 && steps.y != 0;
+                event.wheel_lines = if event.wheel_turned_sideways_for_shift {
                     Point { x: steps.y, y: 0 }
                 } else {
                     steps

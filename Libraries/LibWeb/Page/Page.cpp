@@ -789,6 +789,7 @@ EventResult Page::handle_mousewheel(HTML::LocalNavigable& root, Web::MouseEvent 
         .performed_default_action = event.async_scroll_performed_default_action,
         .has_gesture_mark = event.wheel_gesture_mark.has_value(),
         .gesture_mark = event.wheel_gesture_mark.value_or({}),
+        .turned_sideways_for_shift = event.wheel_turned_sideways_for_shift,
     };
     return pointer.event_handler.handle_mousewheel(input, async_scroll_operation, remote_target);
 }

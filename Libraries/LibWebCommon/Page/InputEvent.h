@@ -214,6 +214,10 @@ struct WEBCOMMON_API MouseEvent {
     // This end of a scroll gesture is not a lift of the fingers: The UI took the gesture over for something else, so its
     // speed so far starts no momentum.
     bool ui_took_over_scroll_gesture { false };
+    // The frontend turned this vertical wheel step sideways because Shift was held, so the wheel deltas above scroll
+    // sideways. The page's wheel event still reports the step along the axis the wheel turned, as other engines report
+    // it.
+    bool wheel_turned_sideways_for_shift { false };
 };
 
 struct WEBCOMMON_API PinchEvent {

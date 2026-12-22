@@ -93,6 +93,9 @@ pub(crate) struct WheelInput {
     has_gesture_mark: bool,
     /// The gesture of the event, if the compositor has seen it.
     gesture_mark: WheelGestureMark,
+    /// Set when the frontend turned a vertical wheel step sideways because Shift was held. Every scrolling path uses
+    /// the turned deltas, but the page's wheel event gets them as the wheel turned.
+    turned_sideways_for_shift: bool,
 }
 
 /// The target of the wheel gesture in progress, which the gesture's later wheel events go to without hit testing. The
@@ -244,6 +247,7 @@ impl CompositorContext<'_> {
             locked_pointer_movement: None,
             ends_middle_button_scroll: false,
             ui_took_over_scroll_gesture: false,
+            wheel_turned_sideways_for_shift: input.turned_sideways_for_shift,
         };
         self.connection
             .and_then(|connection| {
@@ -600,12 +604,26 @@ impl Pointers {
         let position = CssPixelPoint::from(input.position);
         let viewport_position = pointer_input::map_to_layout_viewport(cx, document.cell(), position);
         let coordinates = coordinates_at(vm, document, position, viewport_position, Some(slot));
+        // INTEROP: Blink on Linux and Windows, and Gecko, scroll sideways for a vertical wheel turned with Shift held,
+        //          but give the page the wheel event as the wheel turned. Pages such as Google Sheets rely on this,
+        //          and turn the event's deltas sideways themselves when shiftKey is set.
+        let (deltas, ticks) = if input.turned_sideways_for_shift {
+            (
+                (input.delta_y, input.delta_x),
+                (input.tick_120ths_y, input.tick_120ths_x),
+            )
+        } else {
+            (
+                (input.delta_x, input.delta_y),
+                (input.tick_120ths_x, input.tick_120ths_y),
+            )
+        };
         let event = create_platform_wheel_event(
             vm,
             document,
             &coordinates.input(input.screen_position, input.button, input.buttons, input.modifiers),
-            (input.delta_x, input.delta_y),
-            (input.tick_120ths_x, input.tick_120ths_y),
+            deltas,
+            ticks,
             !input.performed_default_action,
         );
         if dispatch(target, &event) {

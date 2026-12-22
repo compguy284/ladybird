@@ -84,6 +84,9 @@ struct WheelInput {
     bool has_gesture_mark { false };
     // The gesture of the event, if the compositor has seen it.
     WheelGestureMark gesture_mark {};
+    // Set when the frontend turned a vertical wheel step sideways because Shift was held. Every scrolling path uses
+    // the turned deltas, but the page's wheel event gets them as the wheel turned.
+    bool turned_sideways_for_shift { false };
 };
 
 // A key that the user pressed or released.

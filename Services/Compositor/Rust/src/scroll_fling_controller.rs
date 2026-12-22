@@ -151,6 +151,7 @@ impl ScrollFlingController {
             locked_pointer_movement: None,
             ends_middle_button_scroll: false,
             ui_took_over_scroll_gesture: false,
+            wheel_turned_sideways_for_shift: false,
         }
     }
 }
